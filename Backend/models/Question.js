@@ -28,6 +28,9 @@ const questionSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    inputSize: {
+      type: String,
+    },
 
     inputFormat: {
       type: String,

@@ -11,7 +11,8 @@ const createSubmission = async (req, res) => {
   try {
     const { questionId } = req.params;
     const { code, language } = req.body;
-    
+    console.log("Recieved submission request", questionId, code, language);
+
     // Idempotency key to prevent duplicate-click double processing
     const idempotencyKey = req.headers["x-idempotency-key"];
 
@@ -24,7 +25,9 @@ const createSubmission = async (req, res) => {
     }
 
     if (!allowedLanguages.includes(language)) {
-      return res.status(400).json({ message: "Language must be javascript, python, java, or cpp" });
+      return res
+        .status(400)
+        .json({ message: "Language must be javascript, python, java, or cpp" });
     }
 
     const question = await Question.findById(questionId);
@@ -34,12 +37,18 @@ const createSubmission = async (req, res) => {
     }
 
     if (question.status !== "published") {
-      return res.status(400).json({ message: "Submissions are allowed only for published questions" });
+      return res.status(400).json({
+        message: "Submissions are allowed only for published questions",
+      });
     }
-    
-    const testCasesCount = await TestCase.countDocuments({ question: questionId });
+
+    const testCasesCount = await TestCase.countDocuments({
+      question: questionId,
+    });
     if (testCasesCount === 0) {
-      return res.status(400).json({ message: "No test cases found for this question" });
+      return res
+        .status(400)
+        .json({ message: "No test cases found for this question" });
     }
 
     const submission = await Submission.create({
@@ -57,9 +66,9 @@ const createSubmission = async (req, res) => {
     }
 
     await submissionQueue.add(
-      "execute-submission", 
+      "execute-submission",
       { submissionId: submission._id, questionId, code, language },
-      jobOptions
+      jobOptions,
     );
 
     return res.status(201).json({

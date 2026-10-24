@@ -44,10 +44,13 @@ const statusMap = {
 const normalizeOutput = (value = "") => value.replace(/\r\n/g, "\n").trim();
 
 function CodeRunner({ question, onSubmit, submitting = false }) {
-  const [language, setLanguage] = useState(
-    // To set the default language as selected by the student and get them stored locally
-    () => localStorage.getItem("codeforge-language") || "C++",
-  );
+  const [language, setLanguage] = useState(() => {
+    const savedLanguage = localStorage.getItem("codeforge-language");
+
+    return languages.some((item) => item.value === savedLanguage)
+      ? savedLanguage
+      : "cpp";
+  });
 
   useEffect(() => {
     localStorage.setItem("codeforge-language", language);
@@ -215,7 +218,6 @@ function CodeRunner({ question, onSubmit, submitting = false }) {
 
       for (let i = 0; i < testCases.length; i++) {
         const testCase = testCases[i];
-
         try {
           const response = await fetch(`${apiUrl}/api/execution/run`, {
             method: "POST",
@@ -334,7 +336,7 @@ function CodeRunner({ question, onSubmit, submitting = false }) {
       <div className="editor-container">
         <Editor
           height="calc(100vh - 390px)"
-          language={currentLanguage.value}
+          language={currentLanguage?.value || "cpp"}
           value={code}
           onChange={(value) => setCode(value || "")}
           theme="vs-dark"

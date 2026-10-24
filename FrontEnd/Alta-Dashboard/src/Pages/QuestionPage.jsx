@@ -51,6 +51,7 @@ function QuestionPage() {
         });
 
         const data = await response.json();
+        console.log("questions data", data);
 
         if (!response.ok) {
           throw new Error(data.message || "Failed to fetch question");

@@ -9,6 +9,7 @@ const QuestionBank = () => {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    console.log("Working at question number");
     const fetchQuestions = async () => {
       try {
         const token = localStorage.getItem("token");
@@ -40,6 +41,7 @@ const QuestionBank = () => {
                 : [];
 
         setQuestions(questionList);
+        console.log("Question detail", questionList);
       } catch (err) {
         setError(err.message || "Something went wrong");
       } finally {

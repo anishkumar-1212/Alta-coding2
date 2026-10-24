@@ -10,7 +10,34 @@ const Login = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const TEST_STUDENT = {
+    email: "test@example.com",
+    password: "Test@12345",
+  };
 
+  // Option 1: no backend needed, UI-only testing
+  const handleDummyLogin = () => {
+    const dummyUser = {
+      _id: "dummy-student-id",
+      name: "Test Student",
+      email: TEST_STUDENT.email,
+      role: "student",
+    };
+
+    localStorage.setItem("token", "dummy-token");
+    setUser(dummyUser);
+    navigate("/student");
+  };
+
+  // Option 2: real backend login with test credentials
+  const handleTestStudentLogin = () => {
+    setEmail(TEST_STUDENT.email);
+    setPassword(TEST_STUDENT.password);
+    // Wait one tick so state updates, then submit
+    setTimeout(() => {
+      document.querySelector(".auth-card form")?.requestSubmit();
+    }, 0);
+  };
   const handleLogin = async (e) => {
     e.preventDefault();
 
@@ -127,6 +154,31 @@ const Login = () => {
         >
           Continue with Google
         </button>
+        {import.meta.env.DEV && (
+          <div
+            style={{
+              marginTop: "16px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+            }}
+          >
+            <button
+              type="button"
+              className="google-btn"
+              onClick={handleDummyLogin}
+            >
+              ⚡ Quick Student Login (mock)
+            </button>
+            <button
+              type="button"
+              className="google-btn"
+              onClick={handleTestStudentLogin}
+            >
+              🧪 Login as Test Student (real)
+            </button>
+          </div>
+        )}
 
         <p className="auth-bottom">
           Don't have an account?

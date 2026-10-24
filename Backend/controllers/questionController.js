@@ -15,6 +15,8 @@ const getQuestions = async (req, res) => {
       .populate("createdBy", "name email")
       .sort({ createdAt: -1 });
 
+    console.log("Questions ", questions);
+
     res.status(200).json({
       success: true,
       count: questions.length,
@@ -47,6 +49,8 @@ const getQuestionById = async (req, res) => {
       "name email",
     );
 
+    console.log("getting question from id", question);
+
     if (!question) {
       return res.status(404).json({
         success: false,
@@ -55,10 +59,7 @@ const getQuestionById = async (req, res) => {
     }
 
     // Students can only view published questions
-    if (
-      req.user.role === "student" &&
-      question.status !== "published"
-    ) {
+    if (req.user.role === "student" && question.status !== "published") {
       return res.status(404).json({
         success: false,
         message: "Question not found",
@@ -274,8 +275,7 @@ const publishQuestion = async (req, res) => {
       });
     }
 
-    const isOwner =
-      question.createdBy.toString() === req.user.userId;
+    const isOwner = question.createdBy.toString() === req.user.userId;
 
     const isAdmin = req.user.role === "admin";
 
@@ -290,9 +290,7 @@ const publishQuestion = async (req, res) => {
       question: question._id,
     }).sort({ version: -1 });
 
-    const nextVersion = latestVersion
-      ? latestVersion.version + 1
-      : 1;
+    const nextVersion = latestVersion ? latestVersion.version + 1 : 1;
 
     const questionVersion = await QuestionVersion.create({
       question: question._id,
@@ -351,8 +349,7 @@ const unpublishQuestion = async (req, res) => {
       });
     }
 
-    const isOwner =
-      question.createdBy.toString() === req.user.userId;
+    const isOwner = question.createdBy.toString() === req.user.userId;
 
     const isAdmin = req.user.role === "admin";
 

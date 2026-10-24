@@ -19,7 +19,7 @@ const decode = (value) =>
 
 const executeCode = async ({ language, code, input = "" }) => {
   const languageId = languageMap[language];
-
+  console.log("Input for judge zero", input);
   const payload = {
     language_id: languageId,
     source_code: Buffer.from(code).toString("base64"),

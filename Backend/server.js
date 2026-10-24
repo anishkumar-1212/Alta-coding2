@@ -16,32 +16,14 @@ const adminRoutes = require("./routes/adminRoutes");
 
 const app = express();
 
-const allowedOrigins = [
-  "http://localhost:5173",
-  "https://alta-dashboard-iota.vercel.app",
-];
+app.use(express.json());
 
 app.use(
   cors({
-    origin: allowedOrigins,
+    origin: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
-  })
-);
-
-app.use(express.json());
-
-app.use(express.json());
-
-// Middleware
-app.use(
-  cors({
-    origin: process.env.FRONTEND_URL,
-    credentials: true,
   }),
 );
-
-app.use(express.json());
 
 // API Routes
 app.use("/api/auth", authRoutes);

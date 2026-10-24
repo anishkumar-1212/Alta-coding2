@@ -6,6 +6,7 @@ const protect = (req, res, next) => {
     const authHeader = req.headers.authorization; // token nikalne ke kaam aata hai jo headers se milta hai
 
     // Check if token exists
+
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return res.status(401).json({
         success: false,
@@ -23,6 +24,7 @@ const protect = (req, res, next) => {
     req.user = decoded;
 
     // Continue to the route
+    console.log("No isssue in protect");
     next();
   } catch (error) {
     return res.status(401).json({

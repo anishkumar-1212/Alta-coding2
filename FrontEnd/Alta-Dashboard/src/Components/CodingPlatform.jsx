@@ -6,6 +6,7 @@ import "./CodingPlatform.css";
 const API_URL = import.meta.env.VITE_API_URL;
 
 const CodingPlatform = () => {
+  console.log("Coming to codingPlatform page");
   const { questionId } = useParams(); // Gets the question ID from /student/coding/:questionId
 
   const [question, setQuestion] = useState(null);
@@ -33,6 +34,7 @@ const CodingPlatform = () => {
         }
 
         setQuestion(data.question);
+        console.log("Question data", data.question.inputSize);
       } catch (err) {
         setError(err.message || "Unable to load question");
       } finally {
@@ -59,8 +61,6 @@ const CodingPlatform = () => {
     );
   }
 
-
-
   const fetchSubmissions = async () => {
     try {
       const token = localStorage.getItem("token");
@@ -70,7 +70,7 @@ const CodingPlatform = () => {
           headers: {
             Authorization: `Bearer ${token}`,
           },
-        }
+        },
       );
 
       const data = await response.json();
@@ -102,13 +102,13 @@ const CodingPlatform = () => {
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`,
-            "x-idempotency-key": window.crypto.randomUUID()
+            "x-idempotency-key": window.crypto.randomUUID(),
           },
           body: JSON.stringify({
             language,
             code,
           }),
-        }
+        },
       );
 
       const data = await response.json();
@@ -120,16 +120,22 @@ const CodingPlatform = () => {
       }
 
       setResult(data.submission);
-      
+
       const pollInterval = setInterval(async () => {
         try {
-          const pollRes = await fetch(`${API_URL}/api/submissions/${data.submission._id}`, {
-            headers: { Authorization: `Bearer ${token}` }
-          });
+          const pollRes = await fetch(
+            `${API_URL}/api/submissions/${data.submission._id}`,
+            {
+              headers: { Authorization: `Bearer ${token}` },
+            },
+          );
           const pollData = await pollRes.json();
           if (pollRes.ok) {
             setResult(pollData);
-            if (pollData.status !== "pending" && pollData.status !== "running") {
+            if (
+              pollData.status !== "pending" &&
+              pollData.status !== "running"
+            ) {
               clearInterval(pollInterval);
               setSubmitting(false);
               fetchSubmissions();
@@ -139,7 +145,6 @@ const CodingPlatform = () => {
           console.error("Polling error:", err);
         }
       }, 2000);
-
     } catch (err) {
       setError("Unable to submit code. Check whether the backend is running.");
       setSubmitting(false);
@@ -183,6 +188,7 @@ const CodingPlatform = () => {
           {question.inputFormat && (
             <>
               <h3>Input Format</h3>
+              <p>Input Size-{question.inputSize}</p>
               <p>{question.inputFormat}</p>
             </>
           )}
@@ -197,7 +203,12 @@ const CodingPlatform = () => {
           {question.sampleInput && (
             <>
               <h3>Sample Input</h3>
-              <pre>{question.sampleInput}</pre>
+
+              <pre>
+                Input Size-{question.inputSize}
+                
+                {question.sampleInput}
+              </pre>
             </>
           )}
 
@@ -224,15 +235,17 @@ const CodingPlatform = () => {
         {/* Submissions History */}
         <section className="history-card">
           <h2>Submission History</h2>
-          
+
           {submitting && (
             <div className="submission-status">
-              <p>Submitting code... Status: {result?.status || 'Processing'}</p>
+              <p>Submitting code... Status: {result?.status || "Processing"}</p>
             </div>
           )}
 
           {result && !submitting && (
-            <div className={`submission-result ${result.status === 'Accepted' ? 'success' : 'error'}`}>
+            <div
+              className={`submission-result ${result.status === "Accepted" ? "success" : "error"}`}
+            >
               <h3>Last Run Result: {result.status}</h3>
               <p>{result.result}</p>
             </div>
@@ -242,10 +255,14 @@ const CodingPlatform = () => {
             {submissions.map((sub, index) => (
               <div key={sub._id || index} className="submission-item">
                 <span className="sub-lang">{sub.language}</span>
-                <span className={`sub-status ${sub.status === 'Accepted' ? 'success' : 'error'}`}>
+                <span
+                  className={`sub-status ${sub.status === "Accepted" ? "success" : "error"}`}
+                >
                   {sub.status}
                 </span>
-                <span className="sub-time">{new Date(sub.createdAt).toLocaleString()}</span>
+                <span className="sub-time">
+                  {new Date(sub.createdAt).toLocaleString()}
+                </span>
               </div>
             ))}
             {submissions.length === 0 && !submitting && !result && (

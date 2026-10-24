@@ -39,7 +39,12 @@ const testCaseSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-  }
+  },
+  {
+    input_size: {
+      type: String,
+    },
+  },
 );
 
 module.exports = mongoose.model("TestCase", testCaseSchema);
