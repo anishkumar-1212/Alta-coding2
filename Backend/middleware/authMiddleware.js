@@ -1,5 +1,4 @@
 const jwt = require("jsonwebtoken");
-
 const protect = (req, res, next) => {
   try {
     // Get authorization header

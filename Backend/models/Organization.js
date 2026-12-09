@@ -19,14 +19,10 @@ const organizationSchema = new mongoose.Schema(
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: false, // i have changes the mandate to existance of an orgaisation first
+      required: false,
     },
   },
-  {
-    timestamps: true,
-  },
+  { timestamps: true },
 );
 
-const Organization = mongoose.model("Organization", organizationSchema);
-
-module.exports = Organization;
+module.exports = mongoose.model("Organization", organizationSchema);

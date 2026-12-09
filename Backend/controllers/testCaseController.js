@@ -5,31 +5,31 @@ const Question = require("../models/Question");
 const allowedVisibility = ["sample", "hidden"];
 
 // Check whether the logged-in user can manage the question
-function canManageQuestion(question, user) {
-  if (!question || !user) {
+function canManageQuestion(question, req) {
+  if (!question || !req.user || !req.userRole) {
     return false;
   }
 
-  // Admin can manage every question
-  if (user.role === "admin") {
+  // Admin can manage all questions within their organization
+  if (req.userRole === "admin") {
     return true;
   }
 
   // Faculty can manage only their own questions
-  return (
-    question.createdBy &&
-    question.createdBy.toString() === user.userId
-  );
+  if (req.userRole === "faculty") {
+    return (
+      question.createdBy && question.createdBy.toString() === req.user.userId
+    );
+  }
+
+  return false;
 }
 
 // Common error handler
 function handleError(res, error, defaultMessage) {
   console.error(error);
 
-  if (
-    error.name === "ValidationError" ||
-    error.name === "CastError"
-  ) {
+  if (error.name === "ValidationError" || error.name === "CastError") {
     return res.status(400).json({
       message: "Invalid test case data",
     });
@@ -51,7 +51,17 @@ const getTestCases = async (req, res) => {
       });
     }
 
-    const question = await Question.findById(questionId);
+    if (!req.organizationId) {
+      return res.status(403).json({
+        message: "Organization not found for this user",
+      });
+    }
+
+    // Only retrieve questions belonging to this organization
+    const question = await Question.findOne({
+      _id: questionId,
+      organization: req.organizationId,
+    });
 
     if (!question) {
       return res.status(404).json({
@@ -59,16 +69,28 @@ const getTestCases = async (req, res) => {
       });
     }
 
-    const isStaff =
-      req.user.role === "faculty" ||
-      req.user.role === "admin";
+    const isStudent = req.userRole === "student";
+    const isStaff = req.userRole === "faculty" || req.userRole === "admin";
+
+    if (!isStudent && !isStaff) {
+      return res.status(403).json({
+        message: "Access denied",
+      });
+    }
+
+    // Students cannot access test cases for unpublished questions
+    if (isStudent && question.status !== "published") {
+      return res.status(404).json({
+        message: "Question not found",
+      });
+    }
 
     const filter = {
       question: questionId,
     };
 
-    // Students should only receive sample test cases
-    if (!isStaff) {
+    // Students receive only sample test cases
+    if (isStudent) {
       filter.visibility = "sample";
     }
 
@@ -78,7 +100,7 @@ const getTestCases = async (req, res) => {
     });
 
     // Return only safe fields to students
-    if (!isStaff) {
+    if (isStudent) {
       const safeTestCases = testCases.map((testCase) => ({
         _id: testCase._id,
         question: testCase.question,
@@ -93,11 +115,7 @@ const getTestCases = async (req, res) => {
 
     return res.json(testCases);
   } catch (error) {
-    return handleError(
-      res,
-      error,
-      "Failed to fetch test cases"
-    );
+    return handleError(res, error, "Failed to fetch test cases");
   }
 };
 
@@ -105,13 +123,7 @@ const getTestCases = async (req, res) => {
 const createTestCase = async (req, res) => {
   try {
     const { questionId } = req.params;
-    const {
-      input,
-      expectedOutput,
-      visibility,
-      order,
-      explanation,
-    } = req.body;
+    const { input, expectedOutput, visibility, order, explanation } = req.body;
 
     if (!mongoose.Types.ObjectId.isValid(questionId)) {
       return res.status(400).json({
@@ -119,29 +131,25 @@ const createTestCase = async (req, res) => {
       });
     }
 
-    if (
-      typeof input !== "string" ||
-      input.trim() === ""
-    ) {
+    if (!req.organizationId) {
+      return res.status(403).json({
+        message: "Organization not found for this user",
+      });
+    }
+
+    if (typeof input !== "string" || input.trim() === "") {
       return res.status(400).json({
         message: "Input is required and must be a non-empty string",
       });
     }
 
-    if (
-      typeof expectedOutput !== "string" ||
-      expectedOutput.trim() === ""
-    ) {
+    if (typeof expectedOutput !== "string" || expectedOutput.trim() === "") {
       return res.status(400).json({
-        message:
-          "Expected output is required and must be a non-empty string",
+        message: "Expected output is required and must be a non-empty string",
       });
     }
 
-    if (
-      visibility !== undefined &&
-      !allowedVisibility.includes(visibility)
-    ) {
+    if (visibility !== undefined && !allowedVisibility.includes(visibility)) {
       return res.status(400).json({
         message: "Visibility must be either sample or hidden",
       });
@@ -149,16 +157,17 @@ const createTestCase = async (req, res) => {
 
     const finalOrder = order === undefined ? 0 : order;
 
-    if (
-      !Number.isInteger(finalOrder) ||
-      finalOrder < 0
-    ) {
+    if (!Number.isInteger(finalOrder) || finalOrder < 0) {
       return res.status(400).json({
         message: "Order must be a non-negative integer",
       });
     }
 
-    const question = await Question.findById(questionId);
+    // Find question only within the user's organization
+    const question = await Question.findOne({
+      _id: questionId,
+      organization: req.organizationId,
+    });
 
     if (!question) {
       return res.status(404).json({
@@ -166,10 +175,9 @@ const createTestCase = async (req, res) => {
       });
     }
 
-    if (!canManageQuestion(question, req.user)) {
+    if (!canManageQuestion(question, req)) {
       return res.status(403).json({
-        message:
-          "You are not allowed to add test cases to this question",
+        message: "You are not allowed to add test cases to this question",
       });
     }
 
@@ -177,11 +185,9 @@ const createTestCase = async (req, res) => {
       question: questionId,
       input,
       expectedOutput,
-      visibility:
-        visibility === undefined ? "sample" : visibility,
+      visibility: visibility === undefined ? "sample" : visibility,
       order: finalOrder,
-      explanation:
-        explanation === undefined ? "" : explanation,
+      explanation: explanation === undefined ? "" : explanation,
     });
 
     return res.status(201).json({
@@ -189,11 +195,7 @@ const createTestCase = async (req, res) => {
       testCase,
     });
   } catch (error) {
-    return handleError(
-      res,
-      error,
-      "Failed to create test case"
-    );
+    return handleError(res, error, "Failed to create test case");
   }
 };
 
@@ -201,17 +203,17 @@ const createTestCase = async (req, res) => {
 const updateTestCase = async (req, res) => {
   try {
     const { testCaseId } = req.params;
-    const {
-      input,
-      expectedOutput,
-      visibility,
-      order,
-      explanation,
-    } = req.body;
+    const { input, expectedOutput, visibility, order, explanation } = req.body;
 
     if (!mongoose.Types.ObjectId.isValid(testCaseId)) {
       return res.status(400).json({
         message: "Invalid test case ID",
+      });
+    }
+
+    if (!req.organizationId) {
+      return res.status(403).json({
+        message: "Organization not found for this user",
       });
     }
 
@@ -223,26 +225,26 @@ const updateTestCase = async (req, res) => {
       });
     }
 
-    const question = await Question.findById(testCase.question);
+    // Verify that the related question belongs to this organization
+    const question = await Question.findOne({
+      _id: testCase.question,
+      organization: req.organizationId,
+    });
 
     if (!question) {
       return res.status(404).json({
-        message: "Related question not found",
+        message: "Test case not found",
       });
     }
 
-    if (!canManageQuestion(question, req.user)) {
+    if (!canManageQuestion(question, req)) {
       return res.status(403).json({
-        message:
-          "You are not allowed to update this test case",
+        message: "You are not allowed to update this test case",
       });
     }
 
     if (input !== undefined) {
-      if (
-        typeof input !== "string" ||
-        input.trim() === ""
-      ) {
+      if (typeof input !== "string" || input.trim() === "") {
         return res.status(400).json({
           message: "Input must be a non-empty string",
         });
@@ -252,13 +254,9 @@ const updateTestCase = async (req, res) => {
     }
 
     if (expectedOutput !== undefined) {
-      if (
-        typeof expectedOutput !== "string" ||
-        expectedOutput.trim() === ""
-      ) {
+      if (typeof expectedOutput !== "string" || expectedOutput.trim() === "") {
         return res.status(400).json({
-          message:
-            "Expected output must be a non-empty string",
+          message: "Expected output must be a non-empty string",
         });
       }
 
@@ -276,10 +274,7 @@ const updateTestCase = async (req, res) => {
     }
 
     if (order !== undefined) {
-      if (
-        !Number.isInteger(order) ||
-        order < 0
-      ) {
+      if (!Number.isInteger(order) || order < 0) {
         return res.status(400).json({
           message: "Order must be a non-negative integer",
         });
@@ -305,11 +300,7 @@ const updateTestCase = async (req, res) => {
       testCase,
     });
   } catch (error) {
-    return handleError(
-      res,
-      error,
-      "Failed to update test case"
-    );
+    return handleError(res, error, "Failed to update test case");
   }
 };
 
@@ -324,6 +315,12 @@ const deleteTestCase = async (req, res) => {
       });
     }
 
+    if (!req.organizationId) {
+      return res.status(403).json({
+        message: "Organization not found for this user",
+      });
+    }
+
     const testCase = await TestCase.findById(testCaseId);
 
     if (!testCase) {
@@ -332,18 +329,21 @@ const deleteTestCase = async (req, res) => {
       });
     }
 
-    const question = await Question.findById(testCase.question);
+    // Verify organization ownership through the related question
+    const question = await Question.findOne({
+      _id: testCase.question,
+      organization: req.organizationId,
+    });
 
     if (!question) {
       return res.status(404).json({
-        message: "Related question not found",
+        message: "Test case not found",
       });
     }
 
-    if (!canManageQuestion(question, req.user)) {
+    if (!canManageQuestion(question, req)) {
       return res.status(403).json({
-        message:
-          "You are not allowed to delete this test case",
+        message: "You are not allowed to delete this test case",
       });
     }
 
@@ -353,11 +353,7 @@ const deleteTestCase = async (req, res) => {
       message: "Test case deleted successfully",
     });
   } catch (error) {
-    return handleError(
-      res,
-      error,
-      "Failed to delete test case"
-    );
+    return handleError(res, error, "Failed to delete test case");
   }
 };
 

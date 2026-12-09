@@ -26,7 +26,7 @@ const organizationMemberSchema = new mongoose.Schema(
   },
 );
 
-organizationMemberSchema.index({ user: 1, organization: 1 }, { unique: true });
+organizationMemberSchema.index({ user: 1}, { unique: true });
 
 const OrganizationMember = mongoose.model(
   "OrganizationMember",
