@@ -2,8 +2,9 @@ const { google } = require("googleapis");
 const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const Organization = require("../models/Organization");
-const OrganizationMember = require("../models/OrganizationMember");
+const ensureOrganizationMembership = require("../utils/organizationMembership");
+// const Organization = require("../models/Organization");
+// const OrganizationMember = require("../models/OrganizationMember");
 
 // =========================
 // GOOGLE OAUTH CLIENT
@@ -29,7 +30,11 @@ const registerUser = async (req, res) => {
       });
     }
 
-    const existingUser = await User.findOne({ email });
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const existingUser = await User.findOne({
+      email: normalizedEmail,
+    });
 
     if (existingUser) {
       return res.status(409).json({
@@ -40,32 +45,23 @@ const registerUser = async (req, res) => {
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
+    // Public registration always creates a student.
     const user = await User.create({
       name,
-      email,
+      email: normalizedEmail,
       password: hashedPassword,
-    });
-
-    // Find ALTA organization
-    const organization = await Organization.findOne({
-      slug: "alta",
-    });
-
-    if (!organization) {
-      return res.status(500).json({
-        success: false,
-        message: "ALTA organization not found",
-      });
-    }
-
-    // Add user to ALTA as student
-    await OrganizationMember.create({
-      user: user._id,
-      organization: organization._id,
       role: "student",
     });
 
-    res.status(201).json({
+    try {
+      await ensureOrganizationMembership(user, "student");
+    } catch (membershipError) {
+      // Avoid leaving a user without membership if assignment fails.
+      await User.findByIdAndDelete(user._id);
+      throw membershipError;
+    }
+
+    return res.status(201).json({
       success: true,
       message: "User registered successfully",
       user: {
@@ -78,9 +74,9 @@ const registerUser = async (req, res) => {
   } catch (error) {
     console.error("Registration error:", error.message);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
-      message: "Server error",
+      message: "Registration failed. Please try again.",
     });
   }
 };
@@ -125,6 +121,7 @@ const loginUser = async (req, res) => {
         message: "Invalid email or password",
       });
     }
+    await ensureOrganizationMembership(user);
 
     const token = jwt.sign(
       {
@@ -190,6 +187,7 @@ const getCurrentUser = async (req, res) => {
 // =========================
 // GOOGLE LOGIN
 // =========================
+// Note: Meybe koi issue hai google regiteration baad me theek krunga
 
 const googleLogin = (req, res) => {
   const authUrl = googleClient.generateAuthUrl({

@@ -7,7 +7,7 @@ const allowRoles = (...allowedRoles) => {
       });
     }
 
-    if (!allowedRoles.includes(req.user.role)) {
+    if (!allowedRoles.includes(req.userRole)) {
       return res.status(403).json({
         success: false,
         message: "Access denied",

@@ -1,31 +1,115 @@
 const mongoose = require("mongoose");
 const Question = require("../models/Question");
 const QuestionVersion = require("../models/QuestionVersion");
+const Submission = require("../models/Submission");
 
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
 // Get all questions
+
 const getQuestions = async (req, res) => {
   try {
-    const isStudent = req.user.role === "student";
+    const isStudent = req.userRole === "student";
 
-    const filter = isStudent ? { status: "published" } : {};
+    // Ensure organization is available
+    if (!req.organizationId) {
+      return res.status(403).json({
+        success: false,
+        message: "Organization not found for this user",
+      });
+    }
 
-    const questions = await Question.find(filter)
-      .populate("createdBy", "name email")
-      .sort({ createdAt: -1 });
+    // Pagination
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 10));
+    const skip = (page - 1) * limit;
 
-    console.log("Questions ", questions);
+    // Organization isolation
+    const filter = {
+      organization: req.organizationId,
+    };
 
-    res.status(200).json({
+    // Students can only see published questions
+    if (isStudent) {
+      filter.status = "published";
+    }
+
+    // Difficulty and search filters
+    const { difficulty, topic, search } = req.query;
+
+    if (difficulty) {
+      if (!["easy", "medium", "hard"].includes(difficulty)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid difficulty",
+        });
+      }
+
+      filter.difficulty = difficulty;
+    }
+
+    // Topic filter
+    if (topic) {
+      filter.topics = topic;
+    }
+
+    // Search by title
+    if (search) {
+      const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+      filter.title = {
+        $regex: escapedSearch,
+        $options: "i",
+      };
+    }
+
+    // Fetch questions and total count
+    const [questions, totalQuestions] = await Promise.all([
+      Question.find(filter)
+        .populate("createdBy", "name email")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit),
+
+      Question.countDocuments(filter),
+    ]);
+
+    // Find questions solved by this student
+    let solvedQuestionIds = [];
+
+    if (isStudent) {
+      solvedQuestionIds = await Submission.distinct("question", {
+        user: req.user.userId,
+        status: "accepted",
+        question: { $in: questions.map((q) => q._id) },
+      });
+    }
+
+    const solvedSet = new Set(solvedQuestionIds.map((id) => id.toString()));
+
+    const questionsWithProgress = questions.map((question) => {
+      const questionObject = question.toObject();
+
+      return {
+        ...questionObject,
+        isSolved: isStudent
+          ? solvedSet.has(question._id.toString())
+          : undefined,
+      };
+    });
+
+    return res.status(200).json({
       success: true,
-      count: questions.length,
-      questions,
+      count: totalQuestions,
+      page,
+      limit,
+      totalPages: Math.ceil(totalQuestions / limit),
+      questions: questionsWithProgress,
     });
   } catch (error) {
     console.error("Get questions error:", error.message);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Failed to fetch questions",
     });
@@ -94,13 +178,20 @@ const createQuestion = async (req, res) => {
       sampleInput,
       sampleOutput,
       explanation,
-      organization,
     } = req.body;
 
     if (!title || !description) {
       return res.status(400).json({
         success: false,
         message: "Title and description are required",
+      });
+    }
+
+    // Ensure authenticated user's organization is available
+    if (!req.organizationId) {
+      return res.status(403).json({
+        success: false,
+        message: "Organization not found for this user",
       });
     }
 
@@ -115,12 +206,15 @@ const createQuestion = async (req, res) => {
       sampleInput,
       sampleOutput,
       explanation,
-      organization: organization || null,
+
+      // Assign organization from authenticated membership
+      organization: req.organizationId,
+
       status: "draft",
       createdBy: req.user.userId,
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: "Question created successfully as draft",
       question,
@@ -128,7 +222,7 @@ const createQuestion = async (req, res) => {
   } catch (error) {
     console.error("Create question error:", error.message);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Failed to create question",
     });

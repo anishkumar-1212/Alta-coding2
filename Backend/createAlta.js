@@ -1,4 +1,3 @@
-
 // Program to create the organisation since without under any organisation no student should allow to be created
 
 require("dotenv").config();
