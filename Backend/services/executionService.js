@@ -1,6 +1,10 @@
-const JUDGE0_API_URL = process.env.JUDGE0_API_URL;
+const JUDGE0_API_URL = process.env.JUDGE0_API_URL?.replace(/\/+$/, "");
 const JUDGE0_API_KEY = process.env.JUDGE0_API_KEY;
 const JUDGE0_API_HOST = process.env.JUDGE0_API_HOST;
+
+if (!JUDGE0_API_URL || !JUDGE0_API_KEY || !JUDGE0_API_HOST) {
+  throw new Error("Judge0 environment variables are missing");
+}
 
 // language name -> Judge0 language_id
 const languageMap = {

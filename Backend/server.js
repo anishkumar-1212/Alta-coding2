@@ -16,6 +16,9 @@ const adminRoutes = require("./routes/adminRoutes");
 
 const app = express();
 
+// Trust Render's reverse proxy
+app.set("trust proxy", 1);
+
 app.use(express.json());
 
 app.use(
