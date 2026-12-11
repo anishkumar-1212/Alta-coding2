@@ -1,7 +1,11 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { motion } from "framer-motion";
+import { FiCode, FiMail, FiLock, FiArrowRight, FiCheckCircle, FiAlertCircle, FiUser } from "react-icons/fi";
 import "./Auth.css";
+
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
 
 const Login = () => {
   const navigate = useNavigate();
@@ -10,6 +14,7 @@ const Login = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const TEST_STUDENT = {
     email: "test@example.com",
     password: "Test@12345",
@@ -40,12 +45,12 @@ const Login = () => {
   };
   const handleLogin = async (e) => {
     e.preventDefault();
-
+    setError("");
     setLoading(true);
 
     try {
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL}/api/auth/login`,
+        `${API_URL}/api/auth/login`,
         {
           method: "POST",
           headers: {
@@ -73,12 +78,12 @@ const Login = () => {
       console.log("Login response:", response.status, data);
 
       if (!response.ok) {
-        alert(data.message || `Login failed. Status: ${response.status}`);
+        setError(data.message || `Login failed. Status: ${response.status}`);
         return;
       }
 
       if (!data.token || !data.user) {
-        alert("Login response is missing token or user information.");
+        setError("Login response is missing token or user information.");
         return;
       }
 
@@ -95,8 +100,8 @@ const Login = () => {
         navigate("/");
       }
     } catch (error) {
-      console.error("Complete login error:", error);
-      alert(`Login error: ${error.message}`);
+      console.error("Login error:", error.message);
+      setError(error.message || "Unable to sign in. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -104,42 +109,61 @@ const Login = () => {
 
   return (
     <div className="auth-page">
-      <div className="auth-card">
+      <motion.div className="auth-card" initial={{ opacity: 0, y: 22 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: "easeOut" }}>
+        <div className="auth-aside">
+          <div className="auth-aside-orb auth-orb-one" />
+          <div className="auth-aside-orb auth-orb-two" />
+          <div className="auth-aside-brand"><FiCode /> <span>CodeForge</span></div>
+          <div className="auth-aside-copy">
+            <span className="auth-eyebrow">CODE. THINK. SOLVE.</span>
+            <h2>Turn practice into progress.</h2>
+            <p>Pick up where you left off and keep building your problem-solving skills.</p>
+            <div className="auth-aside-note"><FiCheckCircle /> Your next challenge is waiting</div>
+          </div>
+          <div className="auth-code-sample"><span>01</span> <i>const</i> nextStep = <b>solve</b>();<br /><span>02</span> <i>return</i> growth;</div>
+        </div>
+        <div className="auth-form-panel">
         <div className="auth-logo">
-          <span>&lt;/&gt;</span> CodeForge
+          <span><FiCode /></span> CodeForge
         </div>
 
         <h2>Welcome Back</h2>
         <p className="auth-subtitle">Login to continue solving problems.</p>
 
+        {error && <motion.p className="auth-error" initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }}><FiAlertCircle /> {error}</motion.p>}
         <form onSubmit={handleLogin}>
-          <label>Email</label>
+          <label htmlFor="login-email">Email</label>
 
-          <input
+          <div className="auth-input-wrap"><FiMail /><input
+            id="login-email"
             type="email"
+            autoComplete="email"
             placeholder="Enter your email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
-          />
+          /></div>
 
-          <label>Password</label>
+          <label htmlFor="login-password">Password</label>
 
-          <input
+          <div className="auth-input-wrap"><FiLock /><input
+            id="login-password"
             type="password"
+            autoComplete="current-password"
             placeholder="Enter your password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
-          />
+          /></div>
 
           <div className="forgot">
             <a href="/forgot-password">Forgot Password?</a>
           </div>
 
-          <button type="submit" className="auth-btn" disabled={loading}>
+          <motion.button type="submit" className="auth-btn" disabled={loading} whileHover={{ y: -1 }} whileTap={{ scale: 0.99 }}>
             {loading ? "Logging in..." : "Login"}
-          </button>
+            {!loading && <FiArrowRight />}
+          </motion.button>
         </form>
 
         <div className="divider">
@@ -149,10 +173,10 @@ const Login = () => {
         <button
           className="google-btn"
           onClick={() => {
-            window.location.href = `${import.meta.env.VITE_API_URL}/api/auth/google`;
+            window.location.href = `${API_URL}/api/auth/google`;
           }}
         >
-          Continue with Google
+          <span className="google-mark">G</span> Continue with Google
         </button>
         {import.meta.env.DEV && (
           <div
@@ -168,14 +192,14 @@ const Login = () => {
               className="google-btn"
               onClick={handleDummyLogin}
             >
-              ⚡ Quick Student Login (mock)
+              <FiUser /> Quick Student Login (mock)
             </button>
             <button
               type="button"
               className="google-btn"
               onClick={handleTestStudentLogin}
             >
-              🧪 Login as Test Student (real)
+              <FiCheckCircle /> Login as Test Student (real)
             </button>
           </div>
         )}
@@ -184,7 +208,8 @@ const Login = () => {
           Don't have an account?
           <a href="/register"> Register</a>
         </p>
-      </div>
+        </div>
+      </motion.div>
     </div>
   );
 };

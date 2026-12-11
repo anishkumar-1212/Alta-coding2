@@ -2,9 +2,6 @@ const JUDGE0_API_URL = process.env.JUDGE0_API_URL?.replace(/\/+$/, "");
 const JUDGE0_API_KEY = process.env.JUDGE0_API_KEY;
 const JUDGE0_API_HOST = process.env.JUDGE0_API_HOST;
 
-if (!JUDGE0_API_URL || !JUDGE0_API_KEY || !JUDGE0_API_HOST) {
-  throw new Error("Judge0 environment variables are missing");
-}
 
 // language name -> Judge0 language_id
 const languageMap = {
@@ -23,30 +20,42 @@ const decode = (value) =>
 
 const executeCode = async ({ language, code, input = "" }) => {
   const languageId = languageMap[language];
-  console.log("Input for judge zero", input);
+  if (!JUDGE0_API_URL || !JUDGE0_API_KEY || !JUDGE0_API_HOST) {
+    const error = new Error("Judge0 environment variables are missing");
+    error.code = "JUDGE0_CONFIG_MISSING";
+    throw error;
+  }
+  if (!languageId) throw new Error(`Unsupported language: ${language}`);
   const payload = {
     language_id: languageId,
+    // Judge0 consumes code and stdin as UTF-8 text; Base64 protects multiline and Unicode input in JSON.
     source_code: Buffer.from(code).toString("base64"),
     stdin: Buffer.from(input).toString("base64"),
   };
 
   const url = `${JUDGE0_API_URL}/submissions?base64_encoded=true&wait=true&fields=*`;
 
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "X-RapidAPI-Key": JUDGE0_API_KEY,
-      "X-RapidAPI-Host": JUDGE0_API_HOST,
-    },
-    body: JSON.stringify(payload),
-  });
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-RapidAPI-Key": JUDGE0_API_KEY,
+        "X-RapidAPI-Host": JUDGE0_API_HOST,
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(30000),
+    });
+  } catch (cause) {
+    const error = new Error(cause.name === "TimeoutError" ? "Judge0 request timed out" : "Judge0 network request failed");
+    error.code = "JUDGE0_NETWORK_ERROR";
+    error.cause = cause;
+    throw error;
+  }
 
   if (!response.ok) {
-    const body = await response.text();
-    const error = new Error(
-      `Judge0 request failed: ${response.status} ${body}`,
-    );
+    const error = new Error(`Judge0 request failed with status ${response.status}`);
     error.code = "JUDGE0_REQUEST_FAILED";
     throw error;
   }

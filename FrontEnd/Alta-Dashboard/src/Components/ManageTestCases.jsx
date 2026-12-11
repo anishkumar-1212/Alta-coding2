@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
-const API_URL = `${import.meta.env.VITE_API_URL}/api`;
+const API_URL = `${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
 
 const ManageTestCases = () => {
   const { questionId } = useParams();
@@ -220,7 +220,7 @@ const ManageTestCases = () => {
             name="input"
             value={form.input}
             onChange={handleChange}
-            placeholder="Example: 2 7 11 15&#10;9"
+            placeholder={"Raw stdin passed to the program; use the exact format your solution reads.\nTwo numbers: 3 8\nArray: 4\\n10 20 30 40\nLinked list: serialize values in traversal order, e.g. 1 2 3 4 (or one per line). Images/diagrams are not stdin; convert them to text values."}
             required
           />
 
@@ -231,7 +231,7 @@ const ManageTestCases = () => {
             name="expectedOutput"
             value={form.expectedOutput}
             onChange={handleChange}
-            placeholder="Example: 0 1"
+            placeholder={"Expected stdout only, without labels or markdown.\nExample: 11"}
             required
           />
 
@@ -398,6 +398,9 @@ const styles = {
     minHeight: "90px",
     padding: "12px",
     boxSizing: "border-box",
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+    lineHeight: 1.5,
+    whiteSpace: "pre-wrap",
   },
 
   createButton: {

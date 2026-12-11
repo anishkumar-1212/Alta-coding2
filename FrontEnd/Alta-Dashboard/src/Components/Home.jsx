@@ -2,8 +2,11 @@ import React from "react";
 import "./Home.css";
 import Account from "./Account";
 import { Link } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+import { FiLogOut } from "react-icons/fi";
 
 const Home = () => {
+  const { user, logout } = useAuth();
   return (
     <div className="home-page">
       {/* Navbar */}
@@ -28,17 +31,13 @@ const Home = () => {
 
         {/* Right Side */}
         <div className="nav-actions">
-          <a href="/login" className="login-btn">
-            Login
-          </a>
-
-          <a href="/register" className="register-btn">
-            Register
-          </a>
-
-          <Link to="/account" className="account-btn">
-            Account
-          </Link>
+          {user ? <>
+            <Link to={user.role === "faculty" ? "/faculty" : user.role === "admin" ? "/admin" : "/student"} className="account-btn">Dashboard</Link>
+            <button type="button" className="home-logout" onClick={logout}><FiLogOut /> Sign out</button>
+          </> : <>
+            <Link to="/login" className="login-btn">Login</Link>
+            <Link to="/register" className="register-btn">Register</Link>
+          </>}
         </div>
       </nav>
 

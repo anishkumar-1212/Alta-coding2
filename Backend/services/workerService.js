@@ -5,105 +5,106 @@ const Submission = require("../models/Submission");
 const TestCase = require("../models/TestCase");
 const SubmissionTestResult = require("../models/SubmissionTestResult");
 
-const submissionWorker = new Worker("submission-execution", async job => {
-  const { submissionId, questionId, code, language } = job.data;
-  
+const FINAL_STATUSES = new Set([
+  "accepted", "wrong_answer", "runtime_error", "compilation_error",
+  "time_limit_exceeded", "failed",
+]);
+
+const submissionWorker = new Worker("submission-execution", async (job) => {
+  const { submissionId } = job.data;
   const submission = await Submission.findById(submissionId);
-  if (!submission) return;
-  
+  if (!submission || FINAL_STATUSES.has(submission.status)) return;
+
+  // Always use the persisted submission as the source of truth, including on BullMQ retries.
   submission.status = "running";
+  submission.errorMessage = "";
   await submission.save();
 
   try {
-    const testCases = await TestCase.find({ question: questionId }).sort({ order: 1, createdAt: 1 });
-    
-    if (testCases.length === 0) {
+    const testCases = await TestCase.find({ question: submission.question }).sort({ order: 1, createdAt: 1 });
+    if (!testCases.length) {
       submission.status = "failed";
-      submission.result = "No Test Cases";
+      submission.result = "No test cases are configured";
       await submission.save();
       return;
     }
 
-    let passedTestCases = 0;
-    let finalStatus = "accepted";
-    let finalResult = "Accepted";
+    let passed = 0;
+    let elapsedMs = 0;
+    let maxMemory = 0;
+    let verdict = "accepted";
+    let resultText = "Accepted";
     let errorMessage = "";
-    let totalExecutionTime = 0;
-    let maxMemoryUsed = 0;
+
+    // Clear partial results before a retry so a transient outage never leaves a mixed attempt.
+    await SubmissionTestResult.deleteMany({ submission: submission._id });
 
     for (const testCase of testCases) {
-      const result = await executeCode({ language, code, input: testCase.input });
-      
-      const timeMs = parseFloat(result.time || 0) * 1000;
-      const memoryKb = parseInt(result.memory || 0);
-      totalExecutionTime += timeMs;
-      maxMemoryUsed = Math.max(maxMemoryUsed, memoryKb);
+      const result = await executeCode({ language: submission.language, code: submission.code, input: testCase.input });
+      const timeMs = Number.parseFloat(result.time || 0) * 1000;
+      const memoryKb = Number.parseInt(result.memory || 0, 10);
+      elapsedMs += Number.isFinite(timeMs) ? timeMs : 0;
+      maxMemory = Math.max(maxMemory, Number.isFinite(memoryKb) ? memoryKb : 0);
 
-      const statusId = result.statusId;
-      let testCaseStatus = "failed";
-      let testCaseOutput = result.stdout || result.stderr || result.compileOutput || "";
-      
-      if (statusId === 3) {
-        // Accepted by judge0
-        const actualOutput = String(result.stdout || "").trim().split(/\s+/).join(" ");
-        const expectedOutput = String(testCase.expectedOutput || "").trim().split(/\s+/).join(" ");
-        
-        if (actualOutput === expectedOutput) {
-          passedTestCases++;
-          testCaseStatus = "accepted";
-        } else {
-          finalStatus = "wrong_answer";
-          finalResult = "Wrong Answer";
-          testCaseStatus = "wrong_answer";
+      let caseStatus;
+      let output = result.stdout || result.stderr || result.compileOutput || "";
+      switch (result.statusId) {
+        case 3: {
+          const normalize = (value) => String(value || "").trim().split(/\s+/).join(" ");
+          if (normalize(result.stdout) === normalize(testCase.expectedOutput)) {
+            passed += 1;
+            caseStatus = "accepted";
+          } else {
+            verdict = "wrong_answer";
+            resultText = "Wrong Answer";
+            caseStatus = verdict;
+          }
+          break;
         }
-      } else {
-        // Error from Judge0
-        if (statusId === 4) { finalStatus = "wrong_answer"; finalResult = "Wrong Answer"; testCaseStatus = "wrong_answer"; }
-        else if (statusId === 5) { finalStatus = "time_limit_exceeded"; finalResult = "Time Limit Exceeded"; testCaseStatus = "time_limit_exceeded"; }
-        else if (statusId === 6) { finalStatus = "compilation_error"; finalResult = "Compilation Error"; errorMessage = result.compileOutput; testCaseStatus = "compilation_error"; }
-        else if (statusId >= 7 && statusId <= 12) { finalStatus = "runtime_error"; finalResult = "Runtime Error"; errorMessage = result.stderr; testCaseStatus = "runtime_error"; }
-        else { finalStatus = "failed"; finalResult = result.statusDescription; }
+        case 4: verdict = "wrong_answer"; resultText = "Wrong Answer"; caseStatus = verdict; break;
+        case 5: verdict = "time_limit_exceeded"; resultText = "Time Limit Exceeded"; caseStatus = verdict; break;
+        case 6: verdict = "compilation_error"; resultText = "Compilation Error"; errorMessage = result.compileOutput || "Compilation failed"; caseStatus = verdict; break;
+        case 7: case 8: case 9: case 10: case 11: case 12: case 14:
+          verdict = "runtime_error"; resultText = "Runtime Error"; errorMessage = result.stderr || "Program exited with an error"; caseStatus = verdict; break;
+        default:
+          // A pending/unknown Judge0 status is an infrastructure failure and should be retried.
+          throw Object.assign(new Error(`Unexpected Judge0 status: ${result.statusDescription || result.statusId || "missing"}`), { code: "JUDGE0_UNEXPECTED_STATUS" });
       }
-      
-      await SubmissionTestResult.create({
-        submission: submissionId,
-        testCase: testCase._id,
-        status: testCaseStatus,
-        executionTime: timeMs,
-        memoryUsed: memoryKb,
-        output: testCaseOutput
-      });
 
-      if (finalStatus !== "accepted") {
-        break; // Stop evaluating further test cases on first failure
-      }
-    }
-    
-    if (finalStatus === "accepted" && passedTestCases !== testCases.length) {
-      finalStatus = "wrong_answer";
-      finalResult = "Wrong Answer";
+      // Keep result rows private to the server; student APIs never expose this collection.
+      await SubmissionTestResult.create({ submission: submission._id, testCase: testCase._id, status: caseStatus, executionTime: timeMs || 0, memoryUsed: memoryKb || 0, output });
+      if (verdict !== "accepted") break;
     }
 
-    submission.status = finalStatus;
-    submission.result = finalResult;
-    submission.passedTestCases = passedTestCases;
+    // A judge/transport failure is retried by BullMQ; once retries end, preserve partial result count.
+    submission.passedTestCases = passed;
     submission.totalTestCases = testCases.length;
-    submission.executionTime = Math.round(totalExecutionTime);
-    submission.memoryUsed = maxMemoryUsed;
+    submission.executionTime = Math.round(elapsedMs);
+    submission.memoryUsed = maxMemory;
+
+    submission.status = verdict;
+    submission.result = resultText;
     submission.errorMessage = errorMessage;
     await submission.save();
-
   } catch (error) {
-    console.error("Worker processing error:", error);
-    submission.status = "failed";
-    submission.result = "Internal Server Error";
-    submission.errorMessage = error.message;
-    await submission.save();
+    // Infrastructure errors are retryable; only persist a final verdict after BullMQ exhausts attempts.
+    // The processor sees the current (zero-based) attempt count; the failed event sees the incremented count.
+    throw error;
   }
-}, { connection });
+}, { connection, concurrency: 3 });
 
-submissionWorker.on("failed", (job, err) => {
-  console.error(`Job ${job.id} failed with error ${err.message}`);
+submissionWorker.on("failed", async (job, error) => {
+  console.error(`Submission job failed (attempt ${job?.attemptsMade}):`, error.message);
+  if (!job || job.attemptsMade < (job.opts.attempts || 1)) return;
+  try {
+    await Submission.findByIdAndUpdate(job.data.submissionId, {
+      status: "failed",
+      result: "Internal Server Error",
+      errorMessage: error.message,
+    });
+  } catch (updateError) {
+    console.error("Could not mark exhausted submission failed:", updateError.message);
+  }
 });
 
 module.exports = { submissionWorker };

@@ -22,8 +22,7 @@ const protect = (req, res, next) => {
     // Store user information in request.
     req.user = decoded;
 
-    // Continue to the route
-    console.log("No isssue in protect");
+    // Continue to the route without logging credentials or request details.
     next();
   } catch (error) {
     return res.status(401).json({

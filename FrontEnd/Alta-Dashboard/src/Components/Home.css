@@ -71,6 +71,19 @@
   gap: 15px;
 }
 
+.home-logout {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: white;
+  color: #374151;
+  font: inherit;
+  cursor: pointer;
+}
+
 .register-btn {
   padding: 8px 14px;
   border: 1px solid #d1d5db;

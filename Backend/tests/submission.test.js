@@ -257,23 +257,30 @@ describe("Phase 4 - Full Submission Pipeline", () => {
     expect(submission.errorMessage).toContain("SyntaxError");
   });
 
-  test("Failure-injection test: worker crash/error mid-job leads to retry or failure status", async () => {
-    // We simulate `executeCode` throwing an unexpected error
+  test("Failure-injection test: transient Judge0 errors remain retryable", async () => {
+    // The first attempt fails like a temporary Judge0 outage; BullMQ retries the same job.
     executeCode.mockRejectedValueOnce(new Error("Worker crashed simulated"));
-    
-    // We expect the worker to catch this and mark the submission as failed
-    // (BullMQ handles retries if configured, but our worker logic catches and sets to failed).
+
     const res = await request(app)
       .post(`/api/submissions/question/${testQuestion._id}`)
       .set("Authorization", `Bearer ${studentToken}`)
       .send({ code: "crash me", language: "python" });
 
+    const job = jobsToProcess[0];
     await processJobs();
 
-    const submission = await Submission.findById(res.body.submission._id);
-    expect(submission.status).toBe("failed");
-    expect(submission.result).toBe("Internal Server Error");
-    expect(submission.errorMessage).toBe("Worker crashed simulated");
+    let submission = await Submission.findById(res.body.submission._id);
+    expect(submission.status).toBe("running");
+    expect(submission.errorMessage).toBe("");
+
+    executeCode
+      .mockResolvedValueOnce({ statusId: 3, stdout: "3", time: "0.01", memory: 1024 })
+      .mockResolvedValueOnce({ statusId: 3, stdout: "10", time: "0.01", memory: 1024 });
+    await global.mockWorkerProcessor(job);
+
+    submission = await Submission.findById(res.body.submission._id);
+    expect(submission.status).toBe("accepted");
+    expect(submission.passedTestCases).toBe(2);
   });
 
   test("Load test: burst of 500 simulated submissions (queue absorbs it)", async () => {

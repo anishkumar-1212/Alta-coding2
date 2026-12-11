@@ -10,14 +10,12 @@ const testCaseSchema = new mongoose.Schema(
 
     input: {
       type: String,
-      required: true,
-      trim: true,
+      default: "",
     },
 
     expectedOutput: {
       type: String,
-      required: true,
-      trim: true,
+      default: "",
     },
 
     visibility: {
@@ -37,14 +35,7 @@ const testCaseSchema = new mongoose.Schema(
       default: "",
     },
   },
-  {
-    timestamps: true,
-  },
-  {
-    input_size: {
-      type: String,
-    },
-  },
+  { timestamps: true },
 );
 
 module.exports = mongoose.model("TestCase", testCaseSchema);

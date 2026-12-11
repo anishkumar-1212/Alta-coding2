@@ -6,6 +6,9 @@ const app = require("../server");
 const User = require("../models/User");
 const Question = require("../models/Question");
 const TestCase = require("../models/TestCase");
+const Organization = require("../models/Organization");
+const OrganizationMember = require("../models/OrganizationMember");
+let mongoServer;
 
 describe("Test Case Visibility Enforcement", () => {
   let studentToken;
@@ -13,16 +16,26 @@ describe("Test Case Visibility Enforcement", () => {
   let testQuestion;
   let sampleTestCase;
   let hiddenTestCase;
+  let organization;
+  let facultyUser;
+  let studentUser;
 
   beforeAll(async () => {
-    await mongoose.connect(process.env.MONGO_URI);
-
-    const facultyUser = await User.findOne({ role: "faculty" });
-    const studentUser = await User.findOne({ role: "student" });
-
-    if (!facultyUser || !studentUser) {
-      throw new Error("Seed data missing: need faculty and student users");
+    try {
+      const { MongoMemoryServer } = require("mongodb-memory-server");
+      mongoServer = await MongoMemoryServer.create();
+      await mongoose.connect(mongoServer.getUri());
+    } catch {
+      await mongoose.connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/alta_dashboard");
     }
+
+    facultyUser = await User.create({ name: "Faculty Test", email: `faculty_${Date.now()}@test.com`, password: "password", role: "faculty" });
+    studentUser = await User.create({ name: "Student Test", email: `student_${Date.now()}@test.com`, password: "password", role: "student" });
+    organization = await Organization.create({ name: "Test Case Org", slug: `test-cases-${Date.now()}` });
+    await OrganizationMember.create([
+      { organization: organization._id, user: facultyUser._id, role: "faculty" },
+      { organization: organization._id, user: studentUser._id, role: "student" },
+    ]);
 
     facultyToken = jwt.sign(
       { userId: facultyUser._id.toString(), role: facultyUser.role },
@@ -38,6 +51,7 @@ describe("Test Case Visibility Enforcement", () => {
       title: "Visibility Test Question",
       description: "Testing visibility",
       createdBy: facultyUser._id,
+      organization: organization._id,
       status: "published"
     });
 
@@ -61,7 +75,11 @@ describe("Test Case Visibility Enforcement", () => {
       await Question.findByIdAndDelete(testQuestion._id);
       await TestCase.deleteMany({ question: testQuestion._id });
     }
-    await mongoose.connection.close();
+    if (organization) await Organization.findByIdAndDelete(organization._id);
+    if (facultyUser || studentUser) await OrganizationMember.deleteMany({ user: { $in: [facultyUser?._id, studentUser?._id].filter(Boolean) } });
+    if (facultyUser || studentUser) await User.deleteMany({ _id: { $in: [facultyUser?._id, studentUser?._id].filter(Boolean) } });
+    if (mongoose.connection.readyState !== 0) await mongoose.connection.close();
+    if (mongoServer) await mongoServer.stop();
   });
 
   test("Faculty should see both sample and hidden test cases", async () => {

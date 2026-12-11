@@ -1,6 +1,7 @@
 import "./CodeRunner.css";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Editor from "@monaco-editor/react";
+import { FiMaximize2, FiMinimize2 } from "react-icons/fi";
 
 const languages = [
   { label: "JavaScript", value: "javascript" },
@@ -18,7 +19,7 @@ const defaultCode = {
     }
 }`,
   cpp: `#include <iostream>
-using namespace std;
+  using namespace std;
 
 int main() {
     cout << "Hello, CodeForge!" << endl;
@@ -41,7 +42,8 @@ const statusMap = {
   14: "Execution Error",
 };
 
-const normalizeOutput = (value = "") => value.replace(/\r\n/g, "\n").trim();
+// Compare token output consistently with the background judge: line breaks and repeated whitespace are equivalent.
+const normalizeOutput = (value = "") => value.trim().split(/\s+/).join(" ");
 
 function CodeRunner({ question, onSubmit, submitting = false }) {
   const [language, setLanguage] = useState(() => {
@@ -67,6 +69,17 @@ function CodeRunner({ question, onSubmit, submitting = false }) {
   const [testCasesError, setTestCasesError] = useState("");
   const [caseResults, setCaseResults] = useState([]);
   const [testPanelHeight, setTestPanelHeight] = useState(230);
+  const [fullscreen, setFullscreen] = useState(false);
+  const runnerRef = useRef(null);
+
+  useEffect(() => {
+    if (!fullscreen) return undefined;
+    const handleEscape = (event) => {
+      if (event.key === "Escape") setFullscreen(false);
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [fullscreen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -297,7 +310,7 @@ function CodeRunner({ question, onSubmit, submitting = false }) {
   };
 
   return (
-    <div className="code-runner">
+    <div ref={runnerRef} className={`code-runner${fullscreen ? " code-runner-fullscreen" : ""}`}>
       <div className="code-runner-header">
         <select
           value={language}
@@ -313,6 +326,15 @@ function CodeRunner({ question, onSubmit, submitting = false }) {
         </select>
 
         <div className="runner-actions">
+          <button
+            type="button"
+            className="fullscreen-button"
+            onClick={() => setFullscreen((value) => !value)}
+            aria-label={fullscreen ? "Exit full screen editor" : "Open full screen editor"}
+            title={fullscreen ? "Exit full screen (Esc)" : "Full screen editor"}
+          >
+            {fullscreen ? <FiMinimize2 /> : <FiMaximize2 />}
+          </button>
           <button
             className="run-code-button"
             onClick={handleRun}
@@ -335,7 +357,7 @@ function CodeRunner({ question, onSubmit, submitting = false }) {
 
       <div className="editor-container">
         <Editor
-          height="calc(100vh - 390px)"
+          height="100%"
           language={currentLanguage?.value || "cpp"}
           value={code}
           onChange={(value) => setCode(value || "")}
@@ -345,33 +367,52 @@ function CodeRunner({ question, onSubmit, submitting = false }) {
             fontSize: 14,
             automaticLayout: true,
             scrollBeyondLastLine: false,
+            padding: { top: 14, bottom: 14 },
+            wordWrap: "on",
           }}
         />
       </div>
 
       <div
         className="test-panel-resize-handle"
-        title="Drag to resize test panel"
-        onMouseDown={(event) => {
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize editor and test panel"
+        aria-valuemin={120}
+        aria-valuemax={500}
+        aria-valuenow={testPanelHeight}
+        tabIndex={0}
+        title="Drag to resize editor and test panel"
+        onPointerDown={(event) => {
           event.preventDefault();
-
+          event.currentTarget.setPointerCapture(event.pointerId);
           const startY = event.clientY;
           const startHeight = testPanelHeight;
+          const bounds = runnerRef.current?.getBoundingClientRect();
+          const minHeight = 120;
+          const maxHeight = bounds ? Math.max(minHeight, Math.min(500, bounds.height - 250)) : 500;
 
           const onMove = (moveEvent) => {
             const delta = startY - moveEvent.clientY;
             setTestPanelHeight(
-              Math.max(100, Math.min(500, startHeight + delta)),
+              Math.max(minHeight, Math.min(maxHeight, startHeight + delta)),
             );
           };
 
-          const onUp = () => {
-            window.removeEventListener("mousemove", onMove);
-            window.removeEventListener("mouseup", onUp);
+          const onUp = (upEvent) => {
+            upEvent.currentTarget.releasePointerCapture(upEvent.pointerId);
+            upEvent.currentTarget.removeEventListener("pointermove", onMove);
+            upEvent.currentTarget.removeEventListener("pointerup", onUp);
+            upEvent.currentTarget.removeEventListener("pointercancel", onUp);
           };
 
-          window.addEventListener("mousemove", onMove);
-          window.addEventListener("mouseup", onUp);
+          event.currentTarget.addEventListener("pointermove", onMove);
+          event.currentTarget.addEventListener("pointerup", onUp);
+          event.currentTarget.addEventListener("pointercancel", onUp);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowUp") setTestPanelHeight((height) => Math.min(500, height + 20));
+          if (event.key === "ArrowDown") setTestPanelHeight((height) => Math.max(120, height - 20));
         }}
       />
 
@@ -426,10 +467,11 @@ function CodeRunner({ question, onSubmit, submitting = false }) {
                     Input {selectedCase.custom ? "(Custom)" : "(Sample)"}
                     <textarea
                       value={selectedCase.input}
+                      readOnly={!selectedCase.custom}
                       onChange={(event) =>
                         updateCase("input", event.target.value)
                       }
-                      placeholder="Enter program input..."
+                      placeholder={selectedCase.custom ? "Enter raw stdin for your custom case..." : "Faculty-provided sample input"}
                       spellCheck={false}
                     />
                   </label>
@@ -438,10 +480,11 @@ function CodeRunner({ question, onSubmit, submitting = false }) {
                     Expected output
                     <textarea
                       value={selectedCase.expectedOutput}
+                      readOnly={!selectedCase.custom}
                       onChange={(event) =>
                         updateCase("expectedOutput", event.target.value)
                       }
-                      placeholder="Enter expected output..."
+                      placeholder={selectedCase.custom ? "Enter expected output for your custom case..." : "Faculty-provided expected output"}
                       spellCheck={false}
                     />
                   </label>
@@ -465,8 +508,9 @@ function CodeRunner({ question, onSubmit, submitting = false }) {
             )}
 
             <p className="testcase-note">
-              Custom cases are for Run only. Submit uses official server-side
-              test cases.
+              {selectedCase?.custom
+                ? "Custom cases are editable and used for Run only. Submit uses official faculty test cases."
+                : "Faculty sample cases are read-only. Add a custom case to try your own input; Submit always uses official faculty test cases."}
             </p>
           </div>
         ) : (

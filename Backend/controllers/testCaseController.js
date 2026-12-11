@@ -137,16 +137,19 @@ const createTestCase = async (req, res) => {
       });
     }
 
-    if (typeof input !== "string" || input.trim() === "") {
+    if (typeof input !== "string") {
       return res.status(400).json({
-        message: "Input is required and must be a non-empty string",
+        message: "Input must be provided as a string (empty stdin is allowed)",
       });
     }
 
-    if (typeof expectedOutput !== "string" || expectedOutput.trim() === "") {
+    if (typeof expectedOutput !== "string") {
       return res.status(400).json({
-        message: "Expected output is required and must be a non-empty string",
+        message: "Expected output must be provided as a string (empty output is allowed)",
       });
+    }
+    if (Buffer.byteLength(input, "utf8") > 512 * 1024 || Buffer.byteLength(expectedOutput, "utf8") > 512 * 1024) {
+      return res.status(413).json({ message: "Test input and expected output must each be 512 KB or smaller" });
     }
 
     if (visibility !== undefined && !allowedVisibility.includes(visibility)) {
@@ -244,9 +247,9 @@ const updateTestCase = async (req, res) => {
     }
 
     if (input !== undefined) {
-      if (typeof input !== "string" || input.trim() === "") {
+      if (typeof input !== "string") {
         return res.status(400).json({
-          message: "Input must be a non-empty string",
+          message: "Input must be a string (empty stdin is allowed)",
         });
       }
 
@@ -254,13 +257,17 @@ const updateTestCase = async (req, res) => {
     }
 
     if (expectedOutput !== undefined) {
-      if (typeof expectedOutput !== "string" || expectedOutput.trim() === "") {
+      if (typeof expectedOutput !== "string") {
         return res.status(400).json({
-          message: "Expected output must be a non-empty string",
+          message: "Expected output must be a string (empty output is allowed)",
         });
       }
 
       testCase.expectedOutput = expectedOutput;
+    }
+
+    if (Buffer.byteLength(testCase.input, "utf8") > 512 * 1024 || Buffer.byteLength(testCase.expectedOutput, "utf8") > 512 * 1024) {
+      return res.status(413).json({ message: "Test input and expected output must each be 512 KB or smaller" });
     }
 
     if (visibility !== undefined) {

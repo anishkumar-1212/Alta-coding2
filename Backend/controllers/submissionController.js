@@ -2,16 +2,17 @@ const mongoose = require("mongoose");
 const Submission = require("../models/Submission");
 const Question = require("../models/Question");
 const TestCase = require("../models/TestCase");
+const OrganizationMember = require("../models/OrganizationMember");
 const { submissionQueue } = require("../services/queueService");
 
 const allowedLanguages = ["javascript", "python", "java", "cpp"];
+const MAX_SOURCE_BYTES = 128 * 1024;
 
 // Create a new code submission and enqueue it
 const createSubmission = async (req, res) => {
   try {
     const { questionId } = req.params;
     const { code, language } = req.body;
-    console.log("Recieved submission request", questionId, code, language);
 
     // Idempotency key to prevent duplicate-click double processing
     const idempotencyKey = req.headers["x-idempotency-key"];
@@ -22,6 +23,9 @@ const createSubmission = async (req, res) => {
 
     if (typeof code !== "string" || code.trim() === "") {
       return res.status(400).json({ message: "Code is required" });
+    }
+    if (Buffer.byteLength(code, "utf8") > MAX_SOURCE_BYTES) {
+      return res.status(413).json({ message: "Source code must be 128 KB or smaller" });
     }
 
     if (!allowedLanguages.includes(language)) {
@@ -42,6 +46,35 @@ const createSubmission = async (req, res) => {
       });
     }
 
+    const membership = await OrganizationMember.findOne({ user: req.user.userId });
+    const effectiveRole = membership?.role || req.user.role;
+    if (effectiveRole !== "student") {
+      return res.status(403).json({ message: "Only students can submit code" });
+    }
+    if (question.organization && (!membership || membership.organization.toString() !== question.organization.toString())) {
+        return res.status(403).json({ message: "User does not belong to this organization" });
+    }
+
+    // Idempotency is scoped to the authenticated user and question; duplicate requests return the same record.
+    if (idempotencyKey) {
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(idempotencyKey)) {
+        return res.status(400).json({ message: "Invalid idempotency key" });
+      }
+      const idemJobId = `${req.user.userId}-${idempotencyKey}`;
+      const job = await submissionQueue.getJob(idemJobId);
+      if (job) {
+        const existingSubmission = await Submission.findOne({ _id: job.data.submissionId, user: req.user.userId });
+        if (existingSubmission) {
+          if (existingSubmission.question.toString() !== questionId || existingSubmission.language !== language || existingSubmission.code !== code) {
+            return res.status(409).json({ message: "Idempotency key was already used for a different submission" });
+          }
+          const safeSubmission = existingSubmission.toObject();
+          delete safeSubmission.code;
+          return res.status(200).json({ message: "Submission already queued", submission: safeSubmission });
+        }
+      }
+    }
+
     const testCasesCount = await TestCase.countDocuments({
       question: questionId,
     });
@@ -60,16 +93,32 @@ const createSubmission = async (req, res) => {
       totalTestCases: testCasesCount,
     });
 
-    const jobOptions = {};
-    if (idempotencyKey) {
-      jobOptions.jobId = idempotencyKey;
+    try {
+      const jobOptions = idempotencyKey ? { jobId: `${req.user.userId}-${idempotencyKey}` } : {};
+      await submissionQueue.add("execute-submission", { submissionId: submission._id }, {
+        ...jobOptions,
+      });
+      if (idempotencyKey) {
+        const queuedJob = await submissionQueue.getJob(`${req.user.userId}-${idempotencyKey}`);
+        const queuedSubmissionId = queuedJob?.data?.submissionId?.toString();
+        if (queuedSubmissionId && queuedSubmissionId !== submission._id.toString()) {
+          await Submission.findByIdAndDelete(submission._id);
+          const priorSubmission = await Submission.findOne({ _id: queuedSubmissionId, user: req.user.userId });
+          if (priorSubmission) {
+            if (priorSubmission.question.toString() !== questionId || priorSubmission.language !== language || priorSubmission.code !== code) {
+              return res.status(409).json({ message: "Idempotency key was already used for a different submission" });
+            }
+            const safeSubmission = priorSubmission.toObject();
+            delete safeSubmission.code;
+            return res.status(200).json({ message: "Submission already queued", submission: safeSubmission });
+          }
+        }
+      }
+    } catch (queueError) {
+      // Do not leave an orphaned pending record when Redis rejects the enqueue.
+      await Submission.findByIdAndDelete(submission._id);
+      throw queueError;
     }
-
-    await submissionQueue.add(
-      "execute-submission",
-      { submissionId: submission._id, questionId, code, language },
-      jobOptions,
-    );
 
     return res.status(201).json({
       message: "Submission queued successfully",
@@ -79,10 +128,9 @@ const createSubmission = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("Create submission error:", error);
+    console.error("Create submission error:", error.message);
     return res.status(500).json({
       message: "Failed to queue submission",
-      error: error.message,
     });
   }
 };
