@@ -36,8 +36,8 @@ const getQuestions = async (req, res) => {
       filter.status = "published";
     }
 
-    // Difficulty and search filters
-    const { difficulty, topic, search } = req.query;
+    // Difficulty, topic, solvedStatus, and search filters
+    const { difficulty, topic, search, solvedStatus } = req.query;
 
     if (difficulty) {
       if (!["easy", "medium", "hard"].includes(difficulty)) {
@@ -53,6 +53,28 @@ const getQuestions = async (req, res) => {
     // Topic filter
     if (topic) {
       filter.topics = topic;
+    }
+
+    // Solved status filter (students only)
+    if (solvedStatus) {
+      if (!["solved", "unsolved"].includes(solvedStatus)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid solvedStatus filter",
+        });
+      }
+
+      if (isStudent) {
+        const orgSolvedIds = await Submission.distinct("question", {
+          user: req.user.userId,
+          status: "accepted",
+        });
+        if (solvedStatus === "solved") {
+          filter._id = { $in: orgSolvedIds };
+        } else {
+          filter._id = { $nin: orgSolvedIds };
+        }
+      }
     }
 
     // Search by title
@@ -76,27 +98,61 @@ const getQuestions = async (req, res) => {
       Question.countDocuments(filter),
     ]);
 
-    // Find questions solved by this student
-    let solvedQuestionIds = [];
-
-    if (isStudent) {
-      solvedQuestionIds = await Submission.distinct("question", {
-        user: req.user.userId,
-        status: "accepted",
-        question: { $in: questions.map((q) => q._id) },
-      });
-    }
+    // Find questions solved by this student and compute acceptance rates in one pass
+    const pageQuestionIds = questions.map((q) => q._id);
+    const [solvedQuestionIds, submissionStats] = await Promise.all([
+      isStudent
+        ? Submission.distinct("question", {
+            user: req.user.userId,
+            status: "accepted",
+            question: { $in: pageQuestionIds },
+          })
+        : Promise.resolve([]),
+      pageQuestionIds.length
+        ? Submission.aggregate([
+            {
+              $match: {
+                question: { $in: pageQuestionIds },
+                status: {
+                  $in: [
+                    "accepted",
+                    "wrong_answer",
+                    "runtime_error",
+                    "compilation_error",
+                    "time_limit_exceeded",
+                  ],
+                },
+              },
+            },
+            {
+              $group: {
+                _id: "$question",
+                total: { $sum: 1 },
+                accepted: {
+                  $sum: { $cond: [{ $eq: ["$status", "accepted"] }, 1, 0] },
+                },
+              },
+            },
+          ])
+        : Promise.resolve([]),
+    ]);
 
     const solvedSet = new Set(solvedQuestionIds.map((id) => id.toString()));
+    const acceptanceMap = new Map(
+      submissionStats.map((stat) => [
+        stat._id.toString(),
+        stat.total > 0 ? Math.round((stat.accepted / stat.total) * 1000) / 10 : null,
+      ]),
+    );
 
     const questionsWithProgress = questions.map((question) => {
       const questionObject = question.toObject();
+      const qId = question._id.toString();
 
       return {
         ...questionObject,
-        isSolved: isStudent
-          ? solvedSet.has(question._id.toString())
-          : undefined,
+        isSolved: isStudent ? solvedSet.has(qId) : undefined,
+        acceptanceRate: acceptanceMap.has(qId) ? acceptanceMap.get(qId) : null,
       };
     });
 
