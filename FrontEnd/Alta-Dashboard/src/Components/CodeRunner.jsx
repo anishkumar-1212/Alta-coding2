@@ -8,6 +8,7 @@ const languages = [
   { label: "Python", value: "python" },
   { label: "Java", value: "java" },
   { label: "C++", value: "cpp" },
+  { label: "C", value: "c" },
 ];
 
 const defaultCode = {
@@ -25,6 +26,24 @@ int main() {
     cout << "Hello, CodeForge!" << endl;
     return 0;
 }`,
+  c: `#include <stdio.h>
+
+int main() {
+    printf("Hello, CodeForge!\\n");
+    return 0;
+}`,
+};
+
+const getDraftKey = (questionId, language) =>
+  `codeforge-draft:${questionId || "sandbox"}:${language}`;
+
+const readSavedDraft = (questionId, language) => {
+  try {
+    const saved = localStorage.getItem(getDraftKey(questionId, language));
+    return saved !== null ? saved : defaultCode[language] || "";
+  } catch {
+    return defaultCode[language] || "";
+  }
 };
 
 const statusMap = {
@@ -57,7 +76,33 @@ function CodeRunner({ question, onSubmit, submitting = false }) {
   useEffect(() => {
     localStorage.setItem("codeforge-language", language);
   }, [language]);
-  const [code, setCode] = useState(defaultCode.python);
+  const [code, setCode] = useState(() => readSavedDraft(question?._id, language));
+  const [saveState, setSaveState] = useState("");
+  const lastDraftKeyRef = useRef(getDraftKey(question?._id, language));
+
+  // Restore draft when switching question or language
+  useEffect(() => {
+    const nextKey = getDraftKey(question?._id, language);
+    if (lastDraftKeyRef.current !== nextKey) {
+      lastDraftKeyRef.current = nextKey;
+      setCode(readSavedDraft(question?._id, language));
+      setSaveState("");
+    }
+  }, [question?._id, language]);
+
+  // Debounced autosave (600ms) so students never lose code on refresh
+  useEffect(() => {
+    const key = getDraftKey(question?._id, language);
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem(key, code);
+        setSaveState("Saved");
+      } catch {
+        setSaveState("");
+      }
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [question?._id, language, code]);
   const [output, setOutput] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -169,7 +214,9 @@ function CodeRunner({ question, onSubmit, submitting = false }) {
   const handleLanguageChange = (event) => {
     const selectedLanguage = event.target.value;
     setLanguage(selectedLanguage);
-    setCode(defaultCode[selectedLanguage]);
+    setCode(readSavedDraft(question?._id, selectedLanguage));
+    lastDraftKeyRef.current = getDraftKey(question?._id, selectedLanguage);
+    setSaveState("");
     clearResult();
   };
 
@@ -326,6 +373,11 @@ function CodeRunner({ question, onSubmit, submitting = false }) {
         </select>
 
         <div className="runner-actions">
+          {saveState && (
+            <span className="autosave-indicator" style={{ fontSize: "12px", color: "#94a3b8", marginRight: "6px" }}>
+              {saveState}
+            </span>
+          )}
           <button
             type="button"
             className="fullscreen-button"

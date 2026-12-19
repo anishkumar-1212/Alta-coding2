@@ -14,6 +14,7 @@ const testCaseRoutes = require("./routes/testCaseRoutes");
 const submissionRoutes = require("./routes/submissionRoutes");
 const facultyRoutes = require("./routes/facultyRoutes");
 const adminRoutes = require("./routes/adminRoutes");
+const practiceRoutes = require("./routes/practiceRoutes");
 
 const app = express();
 
@@ -52,6 +53,7 @@ app.use("/api/test-cases", testCaseRoutes);
 app.use("/api/submissions", submissionRoutes);
 app.use("/api/faculty", facultyRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/practice", practiceRoutes);
 
 // Basic routes
 app.get("/", (req, res) => {

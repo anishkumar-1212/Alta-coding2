@@ -4,6 +4,7 @@ const { executeCode } = require("./executionService");
 const Submission = require("../models/Submission");
 const TestCase = require("../models/TestCase");
 const SubmissionTestResult = require("../models/SubmissionTestResult");
+const { updateProgressForSubmission } = require("./progressService");
 
 const FINAL_STATUSES = new Set([
   "accepted", "wrong_answer", "runtime_error", "compilation_error",
@@ -86,6 +87,14 @@ const submissionWorker = new Worker("submission-execution", async (job) => {
     submission.result = resultText;
     submission.errorMessage = errorMessage;
     await submission.save();
+
+    // Update practice progress/streak asynchronously after the verdict is safely persisted.
+    // A progress error must never alter or fail a finalized judging verdict.
+    try {
+      await updateProgressForSubmission(submission);
+    } catch (progressError) {
+      console.error("Progress update failed:", progressError.message);
+    }
   } catch (error) {
     // Infrastructure errors are retryable; only persist a final verdict after BullMQ exhausts attempts.
     // The processor sees the current (zero-based) attempt count; the failed event sees the incremented count.

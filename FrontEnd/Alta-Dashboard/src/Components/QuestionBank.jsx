@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
 
@@ -9,22 +9,30 @@ const QuestionBank = () => {
   const [questions, setQuestions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [difficulty, setDifficulty] = useState("");
+  const [topic, setTopic] = useState("");
+  const [solvedStatus, setSolvedStatus] = useState("");
 
   useEffect(() => {
-    console.log("Working at question number");
-    const fetchQuestions = async () => {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
       try {
+        setLoading(true);
+        setError("");
         const token = localStorage.getItem("token");
+        const params = new URLSearchParams({ limit: "50" });
+        if (search.trim()) params.set("search", search.trim());
+        if (difficulty) params.set("difficulty", difficulty);
+        if (topic.trim()) params.set("topic", topic.trim());
+        if (solvedStatus) params.set("solvedStatus", solvedStatus);
 
-        const response = await fetch(
-          `${API_URL}/api/questions/`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "Content-Type": "application/json",
-            },
+        const response = await fetch(`${API_URL}/api/questions?${params.toString()}`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
           },
-        );
+        });
 
         const data = await response.json();
 
@@ -42,36 +50,28 @@ const QuestionBank = () => {
                 ? data
                 : [];
 
-        setQuestions(questionList);
-        console.log("Question detail", questionList);
+        if (!cancelled) setQuestions(questionList);
       } catch (err) {
-        setError(err.message || "Something went wrong");
+        if (!cancelled) setError(err.message || "Something went wrong");
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
     };
+  }, [search, difficulty, topic, solvedStatus]);
 
-    fetchQuestions();
-  }, []);
+  const hasFilters = Boolean(search || difficulty || topic || solvedStatus);
 
-  if (loading) {
-    return (
-      <div style={styles.container}>
-        <h1>Question Bank</h1>
-        <p>Loading questions...</p>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div style={styles.container}>
-        <h1>Question Bank</h1>
-        <p style={styles.error}>{error}</p>
-        <button onClick={() => window.location.reload()}>Try Again</button>
-      </div>
-    );
-  }
+  const clearFilters = () => {
+    setSearch("");
+    setDifficulty("");
+    setTopic("");
+    setSolvedStatus("");
+  };
 
   return (
     <div style={styles.container}>
@@ -88,17 +88,77 @@ const QuestionBank = () => {
         </button>
       </div>
 
-      {questions.length === 0 ? (
+      <div style={styles.filtersBar}>
+        <input
+          style={styles.filterInput}
+          type="search"
+          placeholder="Search by title..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <select
+          style={styles.filterSelect}
+          value={difficulty}
+          onChange={(e) => setDifficulty(e.target.value)}
+          aria-label="Filter by difficulty"
+        >
+          <option value="">All difficulties</option>
+          <option value="easy">Easy</option>
+          <option value="medium">Medium</option>
+          <option value="hard">Hard</option>
+        </select>
+        <input
+          style={styles.filterInput}
+          type="text"
+          placeholder="Topic (e.g. arrays)"
+          value={topic}
+          onChange={(e) => setTopic(e.target.value)}
+        />
+        <select
+          style={styles.filterSelect}
+          value={solvedStatus}
+          onChange={(e) => setSolvedStatus(e.target.value)}
+          aria-label="Filter by solved status"
+        >
+          <option value="">All status</option>
+          <option value="solved">Solved</option>
+          <option value="unsolved">Unsolved</option>
+        </select>
+        {hasFilters && (
+          <button style={styles.clearButton} onClick={clearFilters}>
+            Clear
+          </button>
+        )}
+      </div>
+
+      {error ? (
         <div style={styles.emptyBox}>
-          <h2>No questions available</h2>
-          <p>Questions will appear here once they are published.</p>
+          <p style={styles.error}>{error}</p>
+          <button style={styles.backButton} onClick={() => window.location.reload()}>
+            Try Again
+          </button>
+        </div>
+      ) : loading ? (
+        <div style={styles.emptyBox}>
+          <p>Loading questions...</p>
+        </div>
+      ) : questions.length === 0 ? (
+        <div style={styles.emptyBox}>
+          <h2>No questions found</h2>
+          <p>
+            {hasFilters
+              ? "Try adjusting or clearing your filters."
+              : "Questions will appear here once they are published."}
+          </p>
         </div>
       ) : (
         <div style={styles.grid}>
           {questions.map((question) => (
             <div key={question._id || question.id} style={styles.card}>
               <div style={styles.cardTop}>
-                <span style={styles.questionNumber}>Question</span>
+                <span style={question.isSolved ? styles.solvedBadge : styles.questionNumber}>
+                  {question.isSolved ? "✓ Solved" : "Practice"}
+                </span>
 
                 <span
                   style={{
@@ -122,12 +182,23 @@ const QuestionBank = () => {
                 {question.description || "No description available."}
               </p>
 
+              <p style={styles.acceptanceText}>
+                {question.acceptanceRate !== null && question.acceptanceRate !== undefined
+                  ? `Acceptance: ${question.acceptanceRate}%`
+                  : "No submissions yet"}
+              </p>
+
               {Array.isArray(question.topics) && question.topics.length > 0 && (
                 <div style={styles.topics}>
-                  {question.topics.map((topic, index) => (
-                    <span key={index} style={styles.topic}>
-                      {topic}
-                    </span>
+                  {question.topics.map((t, index) => (
+                    <button
+                      type="button"
+                      key={index}
+                      style={styles.topic}
+                      onClick={() => setTopic(t)}
+                    >
+                      {t}
+                    </button>
                   ))}
                 </div>
               )}
@@ -138,7 +209,7 @@ const QuestionBank = () => {
                   navigate(`/student/coding/${question._id || question.id}`)
                 }
               >
-                Solve Question
+                {question.isSolved ? "Solve Again" : "Solve Question"}
               </button>
             </div>
           ))}
@@ -263,6 +334,57 @@ const styles = {
     padding: "5px 9px",
     borderRadius: "5px",
     fontSize: "12px",
+    border: "none",
+    cursor: "pointer",
+  },
+
+  filtersBar: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "10px",
+    marginBottom: "22px",
+    alignItems: "center",
+  },
+
+  filterInput: {
+    flex: "1 1 180px",
+    padding: "10px 12px",
+    borderRadius: "8px",
+    border: "1px solid #d1d5db",
+    fontSize: "14px",
+    background: "white",
+  },
+
+  filterSelect: {
+    padding: "10px 12px",
+    borderRadius: "8px",
+    border: "1px solid #d1d5db",
+    fontSize: "14px",
+    background: "white",
+  },
+
+  clearButton: {
+    padding: "10px 14px",
+    borderRadius: "8px",
+    border: "1px solid #d1d5db",
+    background: "#f3f4f6",
+    cursor: "pointer",
+    fontSize: "14px",
+  },
+
+  solvedBadge: {
+    color: "#166534",
+    background: "#dcfce7",
+    padding: "4px 9px",
+    borderRadius: "20px",
+    fontSize: "12px",
+    fontWeight: "600",
+  },
+
+  acceptanceText: {
+    fontSize: "12px",
+    color: "#6b7280",
+    margin: "8px 0 0",
   },
 
   solveButton: {

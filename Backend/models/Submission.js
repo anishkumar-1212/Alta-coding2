@@ -21,7 +21,7 @@ const submissionSchema = new mongoose.Schema(
 
     language: {
       type: String,
-      enum: ["javascript", "python", "java", "cpp"],
+      enum: ["javascript", "python", "java", "cpp", "c"],
       required: true,
     },
 
