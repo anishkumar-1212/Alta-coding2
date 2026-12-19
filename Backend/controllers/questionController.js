@@ -139,8 +139,8 @@ const getQuestionById = async (req, res) => {
       });
     }
 
-    // Students can only view published questions
-    if (req.user.role === "student" && question.status !== "published") {
+    // Students can only view published questions (use DB membership role, not stale JWT claim)
+    if (req.userRole === "student" && question.status !== "published") {
       return res.status(404).json({
         success: false,
         message: "Question not found",
@@ -249,7 +249,7 @@ const updateQuestion = async (req, res) => {
 
     const isOwner = question.createdBy.toString() === req.user.userId;
 
-    const isAdmin = req.user.role === "admin";
+    const isAdmin = req.userRole === "admin";
 
     if (!isOwner && !isAdmin) {
       return res.status(403).json({
@@ -319,7 +319,7 @@ const deleteQuestion = async (req, res) => {
 
     const isOwner = question.createdBy.toString() === req.user.userId;
 
-    const isAdmin = req.user.role === "admin";
+    const isAdmin = req.userRole === "admin";
 
     if (!isOwner && !isAdmin) {
       return res.status(403).json({
@@ -379,7 +379,7 @@ const publishQuestion = async (req, res) => {
 
     const isOwner = question.createdBy.toString() === req.user.userId;
 
-    const isAdmin = req.user.role === "admin";
+    const isAdmin = req.userRole === "admin";
 
     if (!isOwner && !isAdmin) {
       return res.status(403).json({
@@ -460,7 +460,7 @@ const unpublishQuestion = async (req, res) => {
 
     const isOwner = question.createdBy.toString() === req.user.userId;
 
-    const isAdmin = req.user.role === "admin";
+    const isAdmin = req.userRole === "admin";
 
     if (!isOwner && !isAdmin) {
       return res.status(403).json({

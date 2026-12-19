@@ -9,6 +9,7 @@ const {
   createTestCase,
   updateTestCase,
   deleteTestCase,
+  reorderTestCases,
 } = require("../controllers/testCaseController");
 
 const router = express.Router();
@@ -23,6 +24,15 @@ router.post(
   organizationAccess,
   allowRoles("faculty", "admin"),
   createTestCase,
+);
+
+// Reorder test cases for a question
+router.patch(
+  "/question/:questionId/reorder",
+  protect,
+  organizationAccess,
+  allowRoles("faculty", "admin"),
+  reorderTestCases,
 );
 
 // Update a test case
