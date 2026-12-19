@@ -51,7 +51,6 @@ function QuestionPage() {
         });
 
         const data = await response.json();
-        console.log("questions data", data);
 
         if (!response.ok) {
           throw new Error(data.message || "Failed to fetch question");
@@ -139,16 +138,21 @@ function QuestionPage() {
 
         if (status === "pending" || status === "running") {
           timeoutId = setTimeout(checkSubmission, 1500);
+        } else {
+          setSubmitting(false);
         }
       } catch (err) {
         if (!cancelled) {
           setSubmissionError(err.message || "Could not check submission");
+          setSubmitting(false);
         }
       }
     }
 
     if (!FINAL_STATUSES.includes(submission.status?.toLowerCase())) {
       timeoutId = setTimeout(checkSubmission, 1000);
+    } else {
+      setSubmitting(false);
     }
 
     return () => {
@@ -156,6 +160,44 @@ function QuestionPage() {
       clearTimeout(timeoutId);
     };
   }, [submission?._id, submission?.status]);
+
+  const handleSubmit = async ({ code, language }) => {
+    if (submitting) return;
+    if (!code?.trim()) {
+      setSubmissionError("Please write some code before submitting.");
+      return;
+    }
+
+    setSubmitting(true);
+    setSubmissionError("");
+    setSubmission({ status: "pending" });
+
+    try {
+      const response = await fetch(`${API_URL}/api/submissions/question/${id}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
+          "x-idempotency-key": window.crypto.randomUUID(),
+        },
+        body: JSON.stringify({ code, language }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        setSubmissionError(data.message || "Submission failed");
+        setSubmission(null);
+        setSubmitting(false);
+        return;
+      }
+
+      setSubmission(data.submission);
+    } catch {
+      setSubmissionError("Unable to submit code. Check whether the backend is running.");
+      setSubmission(null);
+      setSubmitting(false);
+    }
+  };
 
   if (loading)
     return <div className="question-page-message">Loading question...</div>;
