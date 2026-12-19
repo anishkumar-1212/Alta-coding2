@@ -277,12 +277,7 @@ const googleCallback = async (req, res) => {
         expiresIn: "7d",
       },
     );
-    console.log("JWT CREATED:", !!token);
-    console.log("FRONTEND_URL:", process.env.FRONTEND_URL);
-
     const redirectUrl = `${process.env.FRONTEND_URL}/auth/success?token=${token}`;
-
-    console.log("REDIRECTING TO:", redirectUrl);
 
     res.redirect(redirectUrl);
 

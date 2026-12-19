@@ -4,9 +4,11 @@
 
 .dashboard-container {
   min-height: 100vh;
-  background: #e8e8e8;
-  color: #242424;
+  background: #f8fafc;
+  color: #111827;
 }
+
+.dashboard-container #root { width: 100%; }
 
 /* Cream navbar */
 .dashboard-navbar {
@@ -16,8 +18,8 @@
   justify-content: space-between;
   gap: 16px;
   padding: 0 28px;
-  background: #f4ebdd;
-  border-bottom: 1px solid #ded3c2;
+  background: #fff;
+  border-bottom: 1px solid #e5e7eb;
   position: sticky;
   top: 0;
   z-index: 20;
@@ -31,7 +33,7 @@
 }
 
 .dashboard-logo {
-  color: #202020;
+  color: #111827;
   font-size: 22px;
   font-weight: 750;
   text-decoration: none;
@@ -39,22 +41,22 @@
 }
 
 .dashboard-logo span {
-  color: #6558d3;
+  color: #2563eb;
 }
 
 .navbar-menu-toggle {
   width: 36px;
   height: 36px;
-  border: 1px solid #d4c7b5;
+  border: 1px solid #d1d5db;
   border-radius: 7px;
-  background: #fffaf2;
-  color: #292929;
+  background: #fff;
+  color: #374151;
   cursor: pointer;
   font-size: 19px;
 }
 
 .navbar-menu-toggle:hover {
-  background: #e9decd;
+  background: #eff6ff;
 }
 
 .dashboard-user {
@@ -70,13 +72,13 @@
 }
 
 .dashboard-user-name {
-  color: #202020;
+  color: #111827;
   font-size: 14px;
   font-weight: 650;
 }
 
 .dashboard-user-role {
-  color: #6b6257;
+  color: #6b7280;
   font-size: 12px;
   text-transform: capitalize;
 }
@@ -108,15 +110,15 @@
   width: 220px;
   padding: 24px 12px;
   overflow-x: hidden;
-  background: #dcdcdc;
-  border-right: 1px solid #c9c9c9;
+  background: #fff;
+  border-right: 1px solid #e5e7eb;
   transition: width 0.2s ease, flex-basis 0.2s ease;
 }
 
 .sidebar-title {
   padding: 0 12px;
   margin: 0 0 14px;
-  color: #777;
+  color: #94a3b8;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.7px;
@@ -132,7 +134,7 @@
   padding: 10px 12px;
   margin-bottom: 5px;
   border-radius: 7px;
-  color: #3d3d3d;
+  color: #475569;
   text-decoration: none;
   white-space: nowrap;
   font-size: 14px;
@@ -140,13 +142,13 @@
 }
 
 .sidebar-link:hover {
-  background: #cfcfcf;
-  color: #171717;
+  background: #f1f5f9;
+  color: #1d4ed8;
 }
 
 .sidebar-link.active {
-  background: #c8c8c8;
-  color: #171717;
+  background: #eff6ff;
+  color: #1d4ed8;
   font-weight: 600;
 }
 
@@ -185,7 +187,7 @@
   flex: 1;
   min-width: 0;
   padding: 24px;
-  background: #e8e8e8;
+  background: #f8fafc;
 }
 
 /* Keep the workspace itself dark grey */

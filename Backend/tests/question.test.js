@@ -6,12 +6,17 @@ const app = require("../server");
 const User = require("../models/User");
 const Question = require("../models/Question");
 const QuestionVersion = require("../models/QuestionVersion");
+const TestCase = require("../models/TestCase");
+const Organization = require("../models/Organization");
+const OrganizationMember = require("../models/OrganizationMember");
 
 let mongoServer;
 
 describe("Question Publishing Snapshot", () => {
   let facultyToken;
   let testQuestion;
+  let organization;
+  let facultyUser;
 
   beforeAll(async () => {
     try {
@@ -22,20 +27,20 @@ describe("Question Publishing Snapshot", () => {
       await mongoose.connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/alta_dashboard");
     }
     
-    let facultyUser = await User.findOne({ role: "faculty" });
-    if (!facultyUser) {
-      facultyUser = await User.create({
-        name: "Faculty Test",
-        email: "faculty_test@test.com",
-        password: "password",
-        role: "faculty",
-      });
-    }
+    facultyUser = await User.create({
+      name: "Faculty Test",
+      email: `faculty_test_${Date.now()}@test.com`,
+      password: "password",
+      role: "faculty",
+    });
 
     facultyToken = jwt.sign(
       { userId: facultyUser._id.toString(), role: facultyUser.role },
       process.env.JWT_SECRET || "supersecretjwtkey"
     );
+
+    organization = await Organization.create({ name: "Question Test Org", slug: `question-test-${Date.now()}` });
+    await OrganizationMember.create({ organization: organization._id, user: facultyUser._id, role: "faculty" });
 
     // Create a draft question to publish later
     testQuestion = await Question.create({
@@ -43,8 +48,10 @@ describe("Question Publishing Snapshot", () => {
       description: "Description",
       difficulty: "easy",
       createdBy: facultyUser._id,
+      organization: organization._id,
       status: "draft"
     });
+    await TestCase.create({ question: testQuestion._id, input: "", expectedOutput: "", visibility: "sample" });
   });
 
   afterAll(async () => {
@@ -52,7 +59,11 @@ describe("Question Publishing Snapshot", () => {
     if (testQuestion) {
       await Question.findByIdAndDelete(testQuestion._id);
       await QuestionVersion.deleteMany({ question: testQuestion._id });
+      await TestCase.deleteMany({ question: testQuestion._id });
     }
+    if (facultyUser) await OrganizationMember.deleteMany({ user: facultyUser._id });
+    if (organization) await Organization.findByIdAndDelete(organization._id);
+    if (facultyUser) await User.findByIdAndDelete(facultyUser._id);
     if (mongoose.connection.readyState !== 0) {
       await mongoose.connection.close();
     }

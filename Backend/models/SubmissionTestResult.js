@@ -27,11 +27,16 @@ const submissionTestResultSchema = new mongoose.Schema(
     output: {
       type: String,
       default: "",
-    }
+    },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
+// Deliberately non-unique: deployments may already contain retry duplicates. Worker retries
+// remove the submission's partial rows before recomputing, avoiding an unsafe index migration.
 submissionTestResultSchema.index({ submission: 1, testCase: 1 });
 
-module.exports = mongoose.model("SubmissionTestResult", submissionTestResultSchema);
+module.exports = mongoose.model(
+  "SubmissionTestResult",
+  submissionTestResultSchema,
+);

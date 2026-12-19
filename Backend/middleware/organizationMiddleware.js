@@ -23,6 +23,15 @@ const organizationAccess = async (req, res, next) => {
       });
     }
 
+    // If a client requests an organization explicitly, require an exact membership match.
+    const requestedOrganization = req.headers["x-organization-id"];
+    if (requestedOrganization && requestedOrganization !== membership.organization._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: "User does not belong to this organization",
+      });
+    }
+
     // Step 4: Attach organization details to request
     req.organization = membership.organization;
     req.organizationId = membership.organization._id;

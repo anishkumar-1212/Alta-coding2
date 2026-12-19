@@ -1,5 +1,5 @@
 import CodeRunner from "../Components/CodeRunner";
-import { Routes, Route } from "react-router-dom";
+import { Navigate, Routes, Route } from "react-router-dom";
 import Home from "../Components/Home";
 import Login from "../Components/Login";
 import Register from "../Components/Register";
@@ -18,12 +18,15 @@ import AdminDashboard from "../Components/AdminDashboard";
 import ProtectedRoute from "./ProtectedRoute";
 import RoleRoute from "./RoleRoute";
 import DashboardLayout from "../Components/DashboardLayout";
+import { useAuth } from "../context/AuthContext";
 
 const AppRoutes = () => {
+  const { user, loading } = useAuth();
+  const landingPage = loading ? <div className="auth-loading">Loading CodeForge…</div> : user ? <Home /> : <Navigate to="/login" replace />;
   return (
     <Routes>
       {/* Public routes */}
-      <Route path="/" element={<Home />} />
+      <Route path="/" element={landingPage} />
 
       <Route path="/login" element={<Login />} />
 

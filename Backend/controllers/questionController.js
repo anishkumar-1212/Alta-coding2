@@ -2,6 +2,8 @@ const mongoose = require("mongoose");
 const Question = require("../models/Question");
 const QuestionVersion = require("../models/QuestionVersion");
 const Submission = require("../models/Submission");
+const SubmissionTestResult = require("../models/SubmissionTestResult");
+const TestCase = require("../models/TestCase");
 
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 
@@ -66,7 +68,7 @@ const getQuestions = async (req, res) => {
     // Fetch questions and total count
     const [questions, totalQuestions] = await Promise.all([
       Question.find(filter)
-        .populate("createdBy", "name email")
+        .populate("createdBy", "name")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit),
@@ -128,12 +130,7 @@ const getQuestionById = async (req, res) => {
       });
     }
 
-    const question = await Question.findById(id).populate(
-      "createdBy",
-      "name email",
-    );
-
-    console.log("getting question from id", question);
+    const question = await Question.findOne({ _id: id, organization: req.organizationId }).populate("createdBy", "name");
 
     if (!question) {
       return res.status(404).json({
@@ -142,8 +139,8 @@ const getQuestionById = async (req, res) => {
       });
     }
 
-    // Students can only view published questions
-    if (req.user.role === "student" && question.status !== "published") {
+    // Students can only view published questions (use DB membership role, not stale JWT claim)
+    if (req.userRole === "student" && question.status !== "published") {
       return res.status(404).json({
         success: false,
         message: "Question not found",
@@ -180,7 +177,7 @@ const createQuestion = async (req, res) => {
       explanation,
     } = req.body;
 
-    if (!title || !description) {
+    if (typeof title !== "string" || !title.trim() || typeof description !== "string" || !description.trim()) {
       return res.status(400).json({
         success: false,
         message: "Title and description are required",
@@ -241,7 +238,7 @@ const updateQuestion = async (req, res) => {
       });
     }
 
-    const question = await Question.findById(id);
+    const question = await Question.findOne({ _id: id, organization: req.organizationId });
 
     if (!question) {
       return res.status(404).json({
@@ -252,7 +249,7 @@ const updateQuestion = async (req, res) => {
 
     const isOwner = question.createdBy.toString() === req.user.userId;
 
-    const isAdmin = req.user.role === "admin";
+    const isAdmin = req.userRole === "admin";
 
     if (!isOwner && !isAdmin) {
       return res.status(403).json({
@@ -272,7 +269,6 @@ const updateQuestion = async (req, res) => {
       "sampleInput",
       "sampleOutput",
       "explanation",
-      "organization",
     ];
 
     allowedFields.forEach((field) => {
@@ -312,7 +308,7 @@ const deleteQuestion = async (req, res) => {
       });
     }
 
-    const question = await Question.findById(id);
+    const question = await Question.findOne({ _id: id, organization: req.organizationId });
 
     if (!question) {
       return res.status(404).json({
@@ -323,7 +319,7 @@ const deleteQuestion = async (req, res) => {
 
     const isOwner = question.createdBy.toString() === req.user.userId;
 
-    const isAdmin = req.user.role === "admin";
+    const isAdmin = req.userRole === "admin";
 
     if (!isOwner && !isAdmin) {
       return res.status(403).json({
@@ -332,6 +328,18 @@ const deleteQuestion = async (req, res) => {
       });
     }
 
+    const testCases = await TestCase.find({ question: question._id }).select("_id");
+    const submissions = await Submission.find({ question: question._id }).select("_id");
+    const submissionIds = submissions.map((submission) => submission._id);
+    await SubmissionTestResult.deleteMany({
+      $or: [
+        { submission: { $in: submissionIds } },
+        { testCase: { $in: testCases.map((testCase) => testCase._id) } },
+      ],
+    });
+    await Submission.deleteMany({ question: question._id });
+    await TestCase.deleteMany({ question: question._id });
+    await QuestionVersion.deleteMany({ question: question._id });
     await question.deleteOne();
 
     res.status(200).json({
@@ -360,7 +368,7 @@ const publishQuestion = async (req, res) => {
       });
     }
 
-    const question = await Question.findById(id);
+    const question = await Question.findOne({ _id: id, organization: req.organizationId });
 
     if (!question) {
       return res.status(404).json({
@@ -371,13 +379,20 @@ const publishQuestion = async (req, res) => {
 
     const isOwner = question.createdBy.toString() === req.user.userId;
 
-    const isAdmin = req.user.role === "admin";
+    const isAdmin = req.userRole === "admin";
 
     if (!isOwner && !isAdmin) {
       return res.status(403).json({
         success: false,
         message: "You are not allowed to publish this question",
       });
+    }
+
+    if (!question.title.trim() || !question.description.trim()) {
+      return res.status(400).json({ success: false, message: "A title and problem description are required before publishing" });
+    }
+    if (!(await TestCase.exists({ question: question._id }))) {
+      return res.status(400).json({ success: false, message: "Add at least one test case before publishing" });
     }
 
     const latestVersion = await QuestionVersion.findOne({
@@ -434,7 +449,7 @@ const unpublishQuestion = async (req, res) => {
       });
     }
 
-    const question = await Question.findById(id);
+    const question = await Question.findOne({ _id: id, organization: req.organizationId });
 
     if (!question) {
       return res.status(404).json({
@@ -445,7 +460,7 @@ const unpublishQuestion = async (req, res) => {
 
     const isOwner = question.createdBy.toString() === req.user.userId;
 
-    const isAdmin = req.user.role === "admin";
+    const isAdmin = req.userRole === "admin";
 
     if (!isOwner && !isAdmin) {
       return res.status(403).json({

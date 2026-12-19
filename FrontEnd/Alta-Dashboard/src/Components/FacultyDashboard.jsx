@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-const API_URL = `${import.meta.env.VITE_API_URL}/api`;
+const API_URL = `${import.meta.env.VITE_API_URL || "http://localhost:5001"}/api`;
 
 const FacultyDashboard = () => {
   const [questions, setQuestions] = useState([]);
@@ -328,7 +328,7 @@ const FacultyDashboard = () => {
           <textarea
             style={styles.textarea}
             name="inputFormat"
-            placeholder="Input format"
+            placeholder={"Input format — describe each stdin line in order. Example:\nLine 1: integer n (number of values)\nLine 2: n space-separated integers"}
             value={form.inputFormat}
             onChange={handleChange}
           />
@@ -336,7 +336,7 @@ const FacultyDashboard = () => {
           <textarea
             style={styles.textarea}
             name="outputFormat"
-            placeholder="Output format"
+            placeholder={"Output format — describe what the program prints to stdout. Example:\nPrint the sum as one integer followed by a newline."}
             value={form.outputFormat}
             onChange={handleChange}
           />
@@ -344,7 +344,7 @@ const FacultyDashboard = () => {
           <textarea
             style={styles.textarea}
             name="sampleInput"
-            placeholder="Sample input"
+            placeholder={"Sample stdin (plain text, no labels):\n5\n2 4 6 8 10"}
             value={form.sampleInput}
             onChange={handleChange}
           />
@@ -352,7 +352,7 @@ const FacultyDashboard = () => {
           <textarea
             style={styles.textarea}
             name="sampleOutput"
-            placeholder="Sample output"
+            placeholder={"Expected stdout (plain text):\n30"}
             value={form.sampleOutput}
             onChange={handleChange}
           />
@@ -421,7 +421,7 @@ const FacultyDashboard = () => {
             <textarea
               style={styles.textarea}
               name="input"
-              placeholder="Test case input"
+            placeholder={"Raw stdin passed to the program; preserve line breaks and spaces.\nExample: array length, then array values\n4\n10 20 30 40\n\nFor linked-list problems, serialize the node values in the exact order your solution parses, e.g. `1 2 3 4` (or one value per line). Do not paste a diagram/image here."}
               value={testCaseForm.input}
               onChange={handleTestCaseChange}
               required
@@ -430,7 +430,7 @@ const FacultyDashboard = () => {
             <textarea
               style={styles.textarea}
               name="expectedOutput"
-              placeholder="Expected output"
+            placeholder={"Expected stdout only (no labels or markdown).\nExample:\n40 30 20 10"}
               value={testCaseForm.expectedOutput}
               onChange={handleTestCaseChange}
               required
@@ -575,6 +575,9 @@ const styles = {
     padding: "12px",
     marginBottom: "15px",
     boxSizing: "border-box",
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+    lineHeight: 1.5,
+    whiteSpace: "pre-wrap",
   },
 
   button: {

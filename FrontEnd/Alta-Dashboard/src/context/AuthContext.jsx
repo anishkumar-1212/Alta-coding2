@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 const AuthContext = createContext();
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -12,7 +13,7 @@ export const AuthProvider = ({ children }) => {
       }
       try {
         const response = await fetch(
-          `${import.meta.env.VITE_API_URL}/api/auth/me`,
+          `${API_URL}/api/auth/me`,
           { headers: { Authorization: `Bearer ${token}` } },
         );
         const data = await response.json();
