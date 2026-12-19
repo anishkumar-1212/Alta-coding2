@@ -11,7 +11,17 @@ const ManageTestCases = () => {
   const [testCases, setTestCases] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [reordering, setReordering] = useState(false);
+  const [accessDenied, setAccessDenied] = useState(false);
   const [message, setMessage] = useState("");
+  const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm] = useState({
+    input: "",
+    expectedOutput: "",
+    visibility: "sample",
+    order: 0,
+    explanation: "",
+  });
 
   const [form, setForm] = useState({
     input: "",
@@ -59,16 +69,24 @@ const ManageTestCases = () => {
       const testCaseData = await testCaseResponse.json();
 
       if (!testCaseResponse.ok) {
+        if (testCaseResponse.status === 403 || testCaseResponse.status === 404) {
+          setAccessDenied(true);
+          setTestCases([]);
+        }
         throw new Error(
           testCaseData.message || "Failed to load test cases"
         );
       }
 
-      setTestCases(
-        Array.isArray(testCaseData)
-          ? testCaseData
-          : testCaseData.testCases || []
-      );
+      setAccessDenied(false);
+      const loadedCases = Array.isArray(testCaseData)
+        ? testCaseData
+        : testCaseData.testCases || [];
+      setTestCases(loadedCases);
+      setForm((prev) => ({
+        ...prev,
+        order: loadedCases.length,
+      }));
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -89,11 +107,6 @@ const ManageTestCases = () => {
 
   const handleCreate = async (event) => {
     event.preventDefault();
-
-    if (!form.input.trim() || !form.expectedOutput.trim()) {
-      setMessage("Input and expected output are required.");
-      return;
-    }
 
     try {
       setSaving(true);
@@ -140,6 +153,143 @@ const ManageTestCases = () => {
       setMessage(error.message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const startEdit = (testCase) => {
+    setEditingId(testCase._id);
+    setEditForm({
+      input: testCase.input ?? "",
+      expectedOutput: testCase.expectedOutput ?? "",
+      visibility: testCase.visibility || "sample",
+      order: Number.isInteger(testCase.order) ? testCase.order : 0,
+      explanation: testCase.explanation ?? "",
+    });
+    setMessage("");
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+  };
+
+  const handleEditChange = (event) => {
+    setEditForm({
+      ...editForm,
+      [event.target.name]: event.target.value,
+    });
+  };
+
+  const handleUpdate = async (event, testCaseId) => {
+    event.preventDefault();
+
+    try {
+      setSaving(true);
+      setMessage("");
+
+      const response = await fetch(`${API_URL}/test-cases/${testCaseId}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          input: editForm.input,
+          expectedOutput: editForm.expectedOutput,
+          visibility: editForm.visibility,
+          order: Number(editForm.order),
+          explanation: editForm.explanation,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to update test case");
+      }
+
+      setEditingId(null);
+      setMessage("Test case updated successfully.");
+      await loadData();
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleVisibility = async (testCase) => {
+    const nextVisibility =
+      testCase.visibility === "hidden" ? "sample" : "hidden";
+
+    try {
+      setSaving(true);
+      setMessage("");
+
+      const response = await fetch(`${API_URL}/test-cases/${testCase._id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ visibility: nextVisibility }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to update visibility");
+      }
+
+      setMessage(`Test case marked as ${nextVisibility}.`);
+      await loadData();
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleMove = async (index, direction) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= testCases.length) {
+      return;
+    }
+
+    const reordered = [...testCases];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(targetIndex, 0, moved);
+    const orderedIds = reordered.map((tc) => tc._id);
+
+    try {
+      setReordering(true);
+      setMessage("");
+
+      const response = await fetch(
+        `${API_URL}/test-cases/question/${questionId}/reorder`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ orderedIds }),
+        },
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to reorder test cases");
+      }
+
+      setTestCases(
+        Array.isArray(data.testCases) ? data.testCases : reordered,
+      );
+      setMessage("Test cases reordered successfully.");
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setReordering(false);
     }
   };
 
@@ -209,6 +359,7 @@ const ManageTestCases = () => {
 
       {message && <div style={styles.message}>{message}</div>}
 
+      {!accessDenied && (
       <section style={styles.card}>
         <h2>Add Test Case</h2>
 
@@ -220,8 +371,7 @@ const ManageTestCases = () => {
             name="input"
             value={form.input}
             onChange={handleChange}
-            placeholder={"Raw stdin passed to the program; use the exact format your solution reads.\nTwo numbers: 3 8\nArray: 4\\n10 20 30 40\nLinked list: serialize values in traversal order, e.g. 1 2 3 4 (or one per line). Images/diagrams are not stdin; convert them to text values."}
-            required
+            placeholder={"Raw stdin passed to the program; leave empty if the program takes no input.\nTwo numbers: 3 8\nArray: 4\\n10 20 30 40\nLinked list: serialize values in traversal order, e.g. 1 2 3 4 (or one per line)."}
           />
 
           <label style={styles.label}>Expected Output</label>
@@ -232,7 +382,6 @@ const ManageTestCases = () => {
             value={form.expectedOutput}
             onChange={handleChange}
             placeholder={"Expected stdout only, without labels or markdown.\nExample: 11"}
-            required
           />
 
           <label style={styles.label}>Visibility</label>
@@ -282,7 +431,9 @@ const ManageTestCases = () => {
           </button>
         </form>
       </section>
+      )}
 
+      {!accessDenied && (
       <section style={styles.card}>
         <h2>Existing Test Cases</h2>
 
@@ -292,7 +443,10 @@ const ManageTestCases = () => {
           testCases.map((testCase, index) => (
             <div key={testCase._id} style={styles.testCase}>
               <div style={styles.testHeader}>
-                <h3>Test Case {index + 1}</h3>
+                <h3>
+                  Test Case {index + 1}{" "}
+                  <small style={styles.orderHint}>(order: {testCase.order ?? index})</small>
+                </h3>
 
                 <span
                   style={
@@ -305,40 +459,149 @@ const ManageTestCases = () => {
                 </span>
               </div>
 
-              <p>
-                <strong>Input:</strong>
-              </p>
+              {editingId === testCase._id ? (
+                <form onSubmit={(event) => handleUpdate(event, testCase._id)}>
+                  <label style={styles.label}>Input</label>
+                  <textarea
+                    style={styles.textarea}
+                    name="input"
+                    value={editForm.input}
+                    onChange={handleEditChange}
+                  />
 
-              <pre style={styles.pre}>{testCase.input}</pre>
+                  <label style={styles.label}>Expected Output</label>
+                  <textarea
+                    style={styles.textarea}
+                    name="expectedOutput"
+                    value={editForm.expectedOutput}
+                    onChange={handleEditChange}
+                  />
 
-              <p>
-                <strong>Expected Output:</strong>
-              </p>
+                  <label style={styles.label}>Visibility</label>
+                  <select
+                    style={styles.input}
+                    name="visibility"
+                    value={editForm.visibility}
+                    onChange={handleEditChange}
+                  >
+                    <option value="sample">Sample - visible to students</option>
+                    <option value="hidden">Hidden - not visible to students</option>
+                  </select>
 
-              <pre style={styles.pre}>
-                {testCase.expectedOutput}
-              </pre>
+                  <label style={styles.label}>Order</label>
+                  <input
+                    style={styles.input}
+                    type="number"
+                    min="0"
+                    name="order"
+                    value={editForm.order}
+                    onChange={handleEditChange}
+                  />
 
-              {testCase.explanation && (
+                  <label style={styles.label}>Explanation (optional)</label>
+                  <textarea
+                    style={styles.textarea}
+                    name="explanation"
+                    value={editForm.explanation}
+                    onChange={handleEditChange}
+                  />
+
+                  <div style={styles.actionsRow}>
+                    <button
+                      style={styles.createButton}
+                      type="submit"
+                      disabled={saving}
+                    >
+                      {saving ? "Saving..." : "Save Changes"}
+                    </button>
+                    <button
+                      style={styles.secondaryButton}
+                      type="button"
+                      onClick={cancelEdit}
+                      disabled={saving}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              ) : (
                 <>
                   <p>
-                    <strong>Explanation:</strong>
+                    <strong>Input:</strong>
                   </p>
+                  <pre style={styles.pre}>{testCase.input || "(empty)"}</pre>
 
-                  <p>{testCase.explanation}</p>
+                  <p>
+                    <strong>Expected Output:</strong>
+                  </p>
+                  <pre style={styles.pre}>
+                    {testCase.expectedOutput || "(empty)"}
+                  </pre>
+
+                  {testCase.explanation && (
+                    <>
+                      <p>
+                        <strong>Explanation:</strong>
+                      </p>
+                      <p>{testCase.explanation}</p>
+                    </>
+                  )}
+
+                  <div style={styles.actionsRow}>
+                    <button
+                      style={styles.secondaryButton}
+                      type="button"
+                      onClick={() => startEdit(testCase)}
+                      disabled={saving || reordering}
+                    >
+                      Edit
+                    </button>
+
+                    <button
+                      style={styles.secondaryButton}
+                      type="button"
+                      onClick={() => handleToggleVisibility(testCase)}
+                      disabled={saving || reordering}
+                    >
+                      Mark {testCase.visibility === "hidden" ? "Sample" : "Hidden"}
+                    </button>
+
+                    <button
+                      style={styles.secondaryButton}
+                      type="button"
+                      onClick={() => handleMove(index, -1)}
+                      disabled={index === 0 || reordering || saving}
+                    >
+                      ↑ Move Up
+                    </button>
+
+                    <button
+                      style={styles.secondaryButton}
+                      type="button"
+                      onClick={() => handleMove(index, 1)}
+                      disabled={
+                        index === testCases.length - 1 || reordering || saving
+                      }
+                    >
+                      ↓ Move Down
+                    </button>
+
+                    <button
+                      style={styles.deleteButton}
+                      type="button"
+                      onClick={() => handleDelete(testCase._id)}
+                      disabled={saving || reordering}
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </>
               )}
-
-              <button
-                style={styles.deleteButton}
-                onClick={() => handleDelete(testCase._id)}
-              >
-                Delete
-              </button>
             </div>
           ))
         )}
       </section>
+      )}
     </div>
   );
 };
@@ -452,6 +715,29 @@ const styles = {
     border: "none",
     borderRadius: "6px",
     cursor: "pointer",
+  },
+
+  secondaryButton: {
+    padding: "8px 14px",
+    background: "#f1f5f9",
+    color: "#0f172a",
+    border: "1px solid #cbd5e1",
+    borderRadius: "6px",
+    cursor: "pointer",
+  },
+
+  actionsRow: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "8px",
+    marginTop: "12px",
+    alignItems: "center",
+  },
+
+  orderHint: {
+    fontWeight: "normal",
+    color: "#64748b",
+    fontSize: "0.85em",
   },
 };
 
