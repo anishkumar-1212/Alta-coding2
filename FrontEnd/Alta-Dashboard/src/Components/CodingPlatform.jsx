@@ -15,6 +15,7 @@ const CodingPlatform = () => {
   const [error, setError] = useState("");
   const [submissions, setSubmissions] = useState([]);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const [result, setResult] = useState(null);
   const [showSubmissionHistory, setShowSubmissionHistory] = useState(false);
 
@@ -105,16 +106,19 @@ const CodingPlatform = () => {
   }
 
   const handleCodeSubmit = async ({ code, language }) => {
+    if (submitting) return;
+
     if (!code.trim()) {
-      setError("Please write some code before submitting.");
+      setShowSubmissionHistory(true);
+      setSubmitError("Please write some code before submitting.");
       return;
     }
 
     setSubmitting(true);
     setShowSubmissionHistory(true);
     fetchSubmissions();
-    setResult({ status: "Queued", result: "Waiting for execution..." });
-    setError("");
+    setResult({ status: "pending", result: "Waiting for execution..." });
+    setSubmitError("");
 
     try {
       const token = localStorage.getItem("token");
@@ -137,7 +141,8 @@ const CodingPlatform = () => {
       const data = await response.json();
 
       if (!response.ok) {
-        setError(data.message || "Submission failed");
+        setSubmitError(data.message || "Submission failed");
+        setResult(null);
         setSubmitting(false);
         return;
       }
@@ -145,7 +150,8 @@ const CodingPlatform = () => {
       setResult(data.submission);
 
     } catch {
-      setError("Unable to submit code. Check whether the backend is running.");
+      setSubmitError("Unable to submit code. Check whether the backend is running.");
+      setResult(null);
       setSubmitting(false);
     }
   };
@@ -224,12 +230,16 @@ const CodingPlatform = () => {
 
         {/* Monaco + Judge0 */}
         <section className="editor-card">
-          <CodeRunner question={question} onSubmit={handleCodeSubmit} />
+          <CodeRunner question={question} onSubmit={handleCodeSubmit} submitting={submitting} />
         </section>
 
         {/* Submissions History */}
         {showSubmissionHistory && <section className="history-card">
           <div className="history-heading"><div><span className="coding-section-kicker">YOUR ATTEMPTS</span><h2><FiClock /> Submission History</h2></div><span className="history-count">{submissions.length}</span></div>
+
+          {submitError && (
+            <div className="coding-error">{submitError}</div>
+          )}
 
           {submitting && (
             <div className="submission-status">

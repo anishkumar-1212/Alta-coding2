@@ -2,10 +2,9 @@ const mongoose = require("mongoose");
 const Submission = require("../models/Submission");
 const Question = require("../models/Question");
 const TestCase = require("../models/TestCase");
-const OrganizationMember = require("../models/OrganizationMember");
 const { submissionQueue } = require("../services/queueService");
+const { isLanguageSupported, languageMap } = require("../services/executionService");
 
-const allowedLanguages = ["javascript", "python", "java", "cpp"];
 const MAX_SOURCE_BYTES = 128 * 1024;
 
 // Create a new code submission and enqueue it
@@ -28,31 +27,34 @@ const createSubmission = async (req, res) => {
       return res.status(413).json({ message: "Source code must be 128 KB or smaller" });
     }
 
-    if (!allowedLanguages.includes(language)) {
-      return res
-        .status(400)
-        .json({ message: "Language must be javascript, python, java, or cpp" });
+    if (!req.organizationId) {
+      return res.status(403).json({ message: "Organization not found for this user" });
     }
 
-    const question = await Question.findById(questionId);
+    if (req.userRole !== "student") {
+      return res.status(403).json({ message: "Only students can submit code" });
+    }
+
+    if (!isLanguageSupported(language)) {
+      return res.status(400).json({
+        message: `Language must be one of: ${Object.keys(languageMap).join(", ")}`,
+      });
+    }
+
+    // Scope lookup to caller's organization first so cross-org draft IDs never leak status.
+    const question = await Question.findOne({
+      _id: questionId,
+      organization: req.organizationId,
+    });
 
     if (!question) {
       return res.status(404).json({ message: "Question not found" });
     }
 
     if (question.status !== "published") {
-      return res.status(400).json({
-        message: "Submissions are allowed only for published questions",
+      return res.status(404).json({
+        message: "Question not found",
       });
-    }
-
-    const membership = await OrganizationMember.findOne({ user: req.user.userId });
-    const effectiveRole = membership?.role || req.user.role;
-    if (effectiveRole !== "student") {
-      return res.status(403).json({ message: "Only students can submit code" });
-    }
-    if (question.organization && (!membership || membership.organization.toString() !== question.organization.toString())) {
-        return res.status(403).json({ message: "User does not belong to this organization" });
     }
 
     // Idempotency is scoped to the authenticated user and question; duplicate requests return the same record.
@@ -143,6 +145,19 @@ const getMySubmissions = async (req, res) => {
       return res.status(400).json({ message: "Invalid question ID" });
     }
 
+    if (!req.organizationId) {
+      return res.status(403).json({ message: "Organization not found for this user" });
+    }
+
+    const question = await Question.findOne({
+      _id: questionId,
+      organization: req.organizationId,
+    }).select("_id");
+
+    if (!question) {
+      return res.status(404).json({ message: "Question not found" });
+    }
+
     const submissions = await Submission.find({
       question: questionId,
       user: req.user.userId,
@@ -165,12 +180,25 @@ const getSubmissionById = async (req, res) => {
       return res.status(400).json({ message: "Invalid submission ID" });
     }
 
+    if (!req.organizationId) {
+      return res.status(403).json({ message: "Organization not found for this user" });
+    }
+
     const submission = await Submission.findOne({
       _id: submissionId,
       user: req.user.userId,
     }).select("-code");
 
     if (!submission) {
+      return res.status(404).json({ message: "Submission not found" });
+    }
+
+    const question = await Question.findOne({
+      _id: submission.question,
+      organization: req.organizationId,
+    }).select("_id");
+
+    if (!question) {
       return res.status(404).json({ message: "Submission not found" });
     }
 
