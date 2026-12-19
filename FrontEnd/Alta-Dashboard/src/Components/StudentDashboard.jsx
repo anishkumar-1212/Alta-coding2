@@ -12,22 +12,50 @@ const StudentDashboard = () => {
   const navigate = useNavigate();
   const [questions, setQuestions] = useState([]);
   const [questionCount, setQuestionCount] = useState(0);
+  const [dashboard, setDashboard] = useState({
+    solvedCount: 0,
+    attemptedCount: 0,
+    totalAvailable: 0,
+    currentStreak: 0,
+    longestStreak: 0,
+    recentSubmissions: [],
+    heatmap: [],
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
 
   useEffect(() => {
     let cancelled = false;
-    const loadQuestions = async () => {
+    const loadData = async () => {
       try {
-        const response = await fetch(`${API_URL}/api/questions/?limit=4`, {
-          headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.message || "Could not load your practice set");
+        const headers = { Authorization: `Bearer ${localStorage.getItem("token")}` };
+        const [qResponse, dResponse] = await Promise.all([
+          fetch(`${API_URL}/api/questions/?limit=4`, { headers }),
+          fetch(`${API_URL}/api/practice/dashboard`, { headers }),
+        ]);
+
+        const qData = await qResponse.json();
+        if (!qResponse.ok) throw new Error(qData.message || "Could not load your practice set");
+
+        const dData = dResponse.ok ? await dResponse.json() : null;
+
         if (!cancelled) {
-          setQuestions(Array.isArray(data.questions) ? data.questions.slice(0, 3) : []);
-          setQuestionCount(Number(data.count) || data.questions?.length || 0);
+          setQuestions(Array.isArray(qData.questions) ? qData.questions.slice(0, 3) : []);
+          setQuestionCount(Number(qData.count) || qData.questions?.length || 0);
+          if (dData) {
+            setDashboard({
+              solvedCount: dData.solvedCount || 0,
+              attemptedCount: dData.attemptedCount || 0,
+              totalAvailable: dData.totalAvailable ?? (Number(qData.count) || 0),
+              currentStreak: dData.currentStreak || 0,
+              longestStreak: dData.longestStreak || 0,
+              recentSubmissions: Array.isArray(dData.recentSubmissions)
+                ? dData.recentSubmissions
+                : [],
+              heatmap: Array.isArray(dData.heatmap) ? dData.heatmap : [],
+            });
+          }
         }
       } catch (loadError) {
         if (!cancelled) setError(loadError.message || "Could not load questions");
@@ -35,7 +63,7 @@ const StudentDashboard = () => {
         if (!cancelled) setLoading(false);
       }
     };
-    loadQuestions();
+    loadData();
     return () => { cancelled = true; };
   }, []);
 
@@ -69,15 +97,56 @@ const StudentDashboard = () => {
 
       <section className="student-stats" aria-label="Your learning overview">
         <motion.article className="student-stat-card" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 }}>
-          <span className="student-stat-icon blue"><FiLayers /></span><div><p>Available questions</p><strong>{loading ? "—" : questionCount}</strong><small>Ready when you are</small></div>
+          <span className="student-stat-icon blue"><FiLayers /></span><div><p>Questions solved</p><strong>{loading ? "—" : `${dashboard.solvedCount} / ${dashboard.totalAvailable || questionCount}`}</strong><small>{dashboard.attemptedCount} attempted</small></div>
         </motion.article>
         <motion.article className="student-stat-card" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
-          <span className="student-stat-icon violet"><FiTrendingUp /></span><div><p>Learning streak</p><strong>Start today</strong><small>One problem at a time</small></div>
+          <span className="student-stat-icon violet"><FiTrendingUp /></span><div><p>Current streak</p><strong>{loading ? "—" : `${dashboard.currentStreak} day${dashboard.currentStreak === 1 ? "" : "s"}`}</strong><small>Best: {dashboard.longestStreak} day{dashboard.longestStreak === 1 ? "" : "s"}</small></div>
         </motion.article>
         <motion.article className="student-stat-card" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.22 }}>
-          <span className="student-stat-icon mint"><FiCode /></span><div><p>Account type</p><strong>Student</strong><small>{user?.email || "Your CodeForge profile"}</small></div>
+          <span className="student-stat-icon mint"><FiCode /></span><div><p>Recent attempts</p><strong>{loading ? "—" : dashboard.recentSubmissions.length}</strong><small>{user?.email || "Your CodeForge profile"}</small></div>
         </motion.article>
       </section>
+
+      {!loading && dashboard.heatmap.length > 0 && (
+        <section className="student-panel" style={{ marginTop: "20px", padding: "20px" }}>
+          <div className="student-panel-heading">
+            <div>
+              <span className="student-eyebrow">ACTIVITY (LAST 12 WEEKS)</span>
+              <h2>Practice heatmap</h2>
+            </div>
+          </div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(14, minmax(12px, 1fr))",
+              gap: "6px",
+              marginTop: "12px",
+            }}
+          >
+            {dashboard.heatmap.map((cell) => {
+              const bg =
+                cell.count >= 4
+                  ? "#15803d"
+                  : cell.count >= 2
+                    ? "#22c55e"
+                    : cell.count === 1
+                      ? "#86efac"
+                      : "#e2e8f0";
+              return (
+                <div
+                  key={cell.date}
+                  title={`${cell.date}: ${cell.count} accepted`}
+                  style={{
+                    height: "14px",
+                    borderRadius: "4px",
+                    background: bg,
+                  }}
+                />
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <section className="student-content-grid">
         <div className="student-panel practice-panel">
@@ -91,9 +160,52 @@ const StudentDashboard = () => {
 
         <aside className="student-panel student-side-panel">
           <span className="student-side-icon"><FiBookOpen /></span>
-          <span className="student-eyebrow">A GOOD PLACE TO START</span>
-          <h2>Make today a practice day.</h2>
-          <p>Browse the question bank, choose a difficulty, and try your first challenge.</p>
+          <span className="student-eyebrow">RECENT SUBMISSIONS</span>
+          {dashboard.recentSubmissions.length === 0 ? (
+            <>
+              <h2>Make today a practice day.</h2>
+              <p>Browse the question bank, choose a difficulty, and submit your first solution.</p>
+            </>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", margin: "10px 0 16px" }}>
+              {dashboard.recentSubmissions.slice(0, 5).map((sub) => (
+                <button
+                  key={sub._id}
+                  type="button"
+                  onClick={() =>
+                    sub.question?._id && navigate(`/student/coding/${sub.question._id}`)
+                  }
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "8px",
+                    padding: "8px 10px",
+                    borderRadius: "8px",
+                    border: "1px solid rgba(148,163,184,0.3)",
+                    background: "rgba(255,255,255,0.7)",
+                    cursor: "pointer",
+                    fontSize: "13px",
+                    textAlign: "left",
+                  }}
+                >
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {sub.question?.title || "Question"}
+                  </span>
+                  <strong
+                    style={{
+                      color: sub.status === "accepted" ? "#15803d" : "#b91c1c",
+                      fontSize: "11px",
+                      textTransform: "uppercase",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {String(sub.status || "").replace(/_/g, " ")}
+                  </strong>
+                </button>
+              ))}
+            </div>
+          )}
           <Link to="/student/questions" className="student-secondary-action">Open question bank <FiArrowRight /></Link>
           <div className="student-side-decoration" aria-hidden="true">{'</>'}</div>
         </aside>
